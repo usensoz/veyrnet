@@ -36,28 +36,61 @@ jobs:
           $app = "$env:ProgramFiles\Veyrnet"
           $previous = "$env:RUNNER_TEMP\veyrnet-rc2-setup.exe"
           $marker = "$env:ProgramData\Veyrnet\agent\tunnel-owner"
+          function Install-Setup($installer, $step) {
+            $result = Start-Process $installer -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/COMPONENTS=agent,desktop',"/LOG=$pwd\release\$step.log" -Wait -PassThru
+            if ($result.ExitCode -ne 0) { throw "Setup failed during $step" }
+            if ((Get-Service VeyrNetAgent).Status -ne 'Running') { throw "Agent is not running after $step" }
+            & "$app\veyrnet.exe" status --json
+            if ($LASTEXITCODE) { throw "Installed agent IPC failed after $step" }
+          }
+          function Get-VerifiedAsset($tag, $name, $digest, $destination) {
+            $url = "https://github.com/usensoz/veyrnet/releases/download/$tag/$name"
+            Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $destination
+            if ((Get-FileHash -LiteralPath $destination -Algorithm SHA256).Hash -ne $digest) {
+              throw "Published asset checksum mismatch: $name"
+            }
+          }
           try {
-            if ($version -ne 'v0.1.0-rc2') {
-              Invoke-WebRequest -UseBasicParsing -Uri 'https://github.com/usensoz/veyrnet/releases/download/v0.1.0-rc2/veyrnet-v0.1.0-rc2-windows-amd64-setup.exe' -OutFile $previous
-              if ((Get-FileHash -LiteralPath $previous -Algorithm SHA256).Hash -ne '163a79feadc7c7377412a82fb55985296ab9230ea660120ee11390771ee591d3') {
-                throw 'Published RC2 installer hash mismatch'
-              }
-              $result = Start-Process $previous -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/LOG=$pwd\release\prior.log" -Wait -PassThru
-              if ($result.ExitCode -ne 0) { throw 'Published RC2 setup failed' }
+            if ($version -eq 'v0.2.0-rc.1') {
+              New-Item -ItemType Directory -Path $app -Force | Out-Null
+              Get-VerifiedAsset 'v0.1.0-rc.1' 'veyrnet-agent-v0.1.0-rc.1-windows-amd64.exe' '9ca91107668869d5c3d817ec68425502e58c2c434f8c1c68c230f3e1e1618163' "$app\veyrnet-agent.exe"
+              Get-VerifiedAsset 'v0.1.0-rc.1' 'veyrnet-v0.1.0-rc.1-windows-amd64.exe' '49c15ea0104ed74bd457780fb160baff50bb0ae26290868c9e0689a10f9bdc2a' "$app\veyrnet.exe"
+              New-Service -Name VeyrNetAgent -BinaryPathName ('"' + "$app\veyrnet-agent.exe" + '"') -StartupType Automatic | Out-Null
+              Start-Service VeyrNetAgent
+              for ($i = 0; $i -lt 20 -and !(Test-Path -LiteralPath $marker); $i++) { Start-Sleep -Milliseconds 250 }
               $owner = (Get-FileHash -LiteralPath $marker).Hash
             }
+            if ($version -ne 'v0.1.0-rc2') {
+              Get-VerifiedAsset 'v0.1.0-rc2' 'veyrnet-v0.1.0-rc2-windows-amd64-setup.exe' '163a79feadc7c7377412a82fb55985296ab9230ea660120ee11390771ee591d3' $previous
+              Install-Setup $previous 'prior-rc2'
+              $rc2Owner = (Get-FileHash -LiteralPath $marker).Hash
+              if ($owner -and $owner -ne $rc2Owner) { throw 'RC2 upgrade changed the ownership marker' }
+              $owner = $rc2Owner
+            }
+            if ($version -eq 'v0.2.0-rc.1') {
+              $alpha = "$env:RUNNER_TEMP\veyrnet-alpha-setup.exe"
+              $name = 'veyrnet-v0.2.0-alpha.1-windows-amd64-setup.exe'
+              $checks = "$env:RUNNER_TEMP\veyrnet-alpha-sha256.txt"
+              Invoke-WebRequest -UseBasicParsing -Uri 'https://github.com/usensoz/veyrnet/releases/download/v0.2.0-alpha.1/SHA256SUMS' -OutFile $checks
+              $line = Get-Content -LiteralPath $checks | Where-Object { $_.EndsWith("  $name") } | Select-Object -First 1
+              if ($line -notmatch '^[0-9a-f]{64}  ') { throw 'Missing alpha installer checksum' }
+              Get-VerifiedAsset 'v0.2.0-alpha.1' $name ($line.Substring(0, 64)) $alpha
+              Install-Setup $alpha 'prior-alpha'
+              if ((Get-FileHash -LiteralPath $marker).Hash -ne $owner) { throw 'Alpha upgrade changed the ownership marker' }
+            }
             foreach ($step in 'install', 'upgrade') {
-              $result = Start-Process $setup -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/COMPONENTS=agent,desktop',"/LOG=$pwd\release\$step.log" -Wait -PassThru
-              if ($result.ExitCode -ne 0) { throw "Setup failed during $step" }
-              if ((Get-Service VeyrNetAgent).Status -ne 'Running') { throw 'Agent is not running' }
-              & "$app\veyrnet.exe" status --json
-              if ($LASTEXITCODE) { throw 'Installed agent IPC check failed' }
+              Install-Setup $setup $step
               & "$app\veyrnet.exe" version --json
               if ($LASTEXITCODE) { throw 'Installed client version check failed' }
               if (!(Test-Path "$app\veyrnet-gui.exe")) { throw 'Desktop executable is missing' }
               $currentOwner = (Get-FileHash -LiteralPath $marker).Hash
               if ($owner -and $currentOwner -ne $owner) { throw 'Tunnel ownership marker changed during upgrade' }
               $owner = $currentOwner
+            }
+            if ($version -eq 'v0.2.0-rc.1') {
+              Install-Setup $alpha 'rollback-alpha'
+              if ((Get-FileHash -LiteralPath $marker).Hash -ne $owner) { throw 'Rollback changed the ownership marker' }
+              Install-Setup $setup 'reinstall'
             }
           } finally {
             if (Test-Path "$app\unins000.exe") {

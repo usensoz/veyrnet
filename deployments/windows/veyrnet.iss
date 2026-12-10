@@ -144,3 +144,15 @@ begin
     '-NoProfile -NonInteractive -Command "Stop-Service VeyrNetAgent -ErrorAction Stop"');
   if Result then Result := RunCommand('{sys}\sc.exe', 'delete VeyrNetAgent');
 end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+const
+  StartupKey = 'Software\Microsoft\Windows\CurrentVersion\Run';
+var
+  Desktop: String;
+begin
+  if CurUninstallStep = usPostUninstall then
+    if RegQueryStringValue(HKCU, StartupKey, 'Veyrnet', Desktop) and
+       (CompareText(Desktop, '"' + ExpandConstant('{app}\veyrnet-gui.exe') + '"') = 0) then
+      RegDeleteValue(HKCU, StartupKey, 'Veyrnet');
+end;
