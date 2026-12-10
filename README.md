@@ -4,7 +4,7 @@
 
 VeyrNet is a self-hosted mesh VPN by Umut Şensöz. It uses HTTPS for enrollment and configuration, SQLite for controller state, and WireGuard for direct encrypted peer traffic. It requires no external account, commercial coordination service, or telemetry. [GitHub repository](https://github.com/usensoz/veyrnet) · [Author website](https://zelrah.dev)
 
-**v0.1.0-rc.1** is the first public release candidate. Secure enrollment and control-plane behavior have been exercised. Real encrypted peer traffic, end-to-end revocation timing, Linux runtime behavior, and crash-resistant tunnel cleanup remain unverified.
+**v0.1.0-rc.1** is the first public release candidate. On Ubuntu 24.04 AMD64, the isolated network test verified HTTPS enrollment, encrypted WireGuard traffic, revocation, and offline lease expiry. Windows tunnel operation, Linux ARM64 runtime, and crash-resistant cleanup remain unverified. [Linux AMD64 test run](https://github.com/usensoz/veyrnet/actions/runs/48600039691/job/149343365108)
 
 ## Architecture
 
@@ -34,9 +34,9 @@ Each agent generates its WireGuard key locally. The controller sees public keys 
 
 | Platform | Build | Runtime evidence |
 | --- | --- | --- |
-| Windows AMD64 | Built | HTTPS enrollment, local state, and named-pipe CLI smoke tested with the actual binaries on Windows NT 10.0.26300. WireGuard and SCM lifecycle await a test host with official WireGuard installed. |
+| Windows AMD64 | Built | Tested HTTPS enrollment, local state, agent service startup, named-pipe IPC, and WireGuard tool detection on Windows NT 10.0.26300. Tunnel activation and transfer remain unverified. |
 | Windows Server AMD64 | Windows binary built | Modern Server runtime verification pending. Windows Server 2012 R2 predates the Windows minimum for current Go. [Go minimum requirements](https://go.dev/wiki/MinimumRequirements#windows) |
-| Linux AMD64 | Built | Real networking test provided for CI. Runtime execution pending. |
+| Linux AMD64 | Built | Real WireGuard traffic, revocation and offline teardown verified in isolated network namespaces on Ubuntu 24.04. |
 | Linux ARM64 | Built | Runtime verification pending. |
 
 ## Install
@@ -130,7 +130,7 @@ Place flags before positional arguments. Controller overrides include `VEYRNET_S
 - If the controller connects while the interface stays absent, use `doctor` to check WireGuard tools, privileges, routes and port availability.
 - Heartbeat, WireGuard handshake, and ICMP reachability describe different events. A missing ICMP reply can indicate filtering or a connectivity issue.
 - Choose an unused RFC1918 CIDR. The allocation cursor advances for each enrollment, including device replacements. Removed device addresses are unrecycled in this release.
-- The [security model](SECURITY.md) and [threat model](docs/threat-model.md) describe lease expiry, revocation and crash behavior. This MVP awaits real WireGuard runtime verification and independent review.
+- The [security model](SECURITY.md) and [threat model](docs/threat-model.md) describe lease expiry, revocation and crash behavior. Independent security review remains pending.
 
 Priorities for v0.2.0 include native platform test coverage, stronger cleanup after worker failure, credential rotation and improved endpoint diagnostics.
 
