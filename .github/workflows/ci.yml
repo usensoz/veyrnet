@@ -79,16 +79,47 @@ jobs:
       - run: CGO_ENABLED=0 go build -trimpath -o dist/native/ ./cmd/...
       - name: Install, upgrade and remove systemd services
         run: |
+          set -euo pipefail
+          wait_for() {
+            local i
+            for i in {1..30}; do
+              if "$@" >/dev/null 2>&1; then return; fi
+              sleep 0.25
+            done
+            "$@"
+          }
           sudo bash scripts/install-linux.sh dist/native agent
           sudo bash scripts/install-linux.sh dist/native controller
           sudo bash scripts/install-linux.sh dist/native relay
           sudo systemctl is-active veyrnet-agent
+          wait_for sudo veyrnet status --json
           sudo veyrnet status --json
           sudo -u veyrnetd veyrnetd init --state /var/lib/veyrnetd
+          verify_key=$(sudo -u veyrnetd veyrnet-relay keygen --state /var/lib/veyrnetd)
+          temp=$(mktemp -d)
+          trap 'rm -rf -- "$temp"' EXIT
+          openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 1 \
+            -subj /CN=veyrnet-ci -addext subjectAltName=IP:127.0.0.1 \
+            -keyout "$temp/key" -out "$temp/cert"
+          sudo install -d -m 0700 -o veyrnetd -g veyrnetd /etc/veyrnet/tls
+          sudo install -d -m 0700 -o veyrnet-relay -g veyrnet-relay /etc/veyrnet/relay-tls
+          sudo install -m 0600 -o veyrnetd -g veyrnetd "$temp/cert" /etc/veyrnet/tls/fullchain.pem
+          sudo install -m 0600 -o veyrnetd -g veyrnetd "$temp/key" /etc/veyrnet/tls/privkey.pem
+          sudo install -m 0600 -o veyrnet-relay -g veyrnet-relay "$temp/cert" /etc/veyrnet/relay-tls/fullchain.pem
+          sudo install -m 0600 -o veyrnet-relay -g veyrnet-relay "$temp/key" /etc/veyrnet/relay-tls/privkey.pem
+          sudo install -d /etc/systemd/system/veyrnetd.service.d
+          printf '[Service]\nEnvironment=VEYRNET_LISTEN=127.0.0.1:18443\n' | sudo tee /etc/systemd/system/veyrnetd.service.d/ci.conf >/dev/null
+          printf '%s\n' "VEYRNET_RELAY_VERIFY_KEY=$verify_key" 'VEYRNET_RELAY_LISTEN=127.0.0.1:19443' \
+            'VEYRNET_RELAY_HEALTH_LISTEN=127.0.0.1:18081' 'VEYRNET_TLS_CERT=/etc/veyrnet/relay-tls/fullchain.pem' \
+            'VEYRNET_TLS_KEY=/etc/veyrnet/relay-tls/privkey.pem' | sudo tee /etc/veyrnet/relay.env >/dev/null
+          sudo systemctl daemon-reload
+          sudo systemctl enable --now veyrnetd veyrnet-relay
+          wait_for curl -fsS --cacert "$temp/cert" https://127.0.0.1:18443/readyz
+          wait_for curl -fsS http://127.0.0.1:18081/healthz
           before=$(sudo sha256sum /var/lib/veyrnet/agent/tunnel-owner)
           sudo bash scripts/install-linux.sh dist/native agent
           test "$before" = "$(sudo sha256sum /var/lib/veyrnet/agent/tunnel-owner)"
-          sudo veyrnet status --json
+          wait_for sudo veyrnet status --json
           sudo bash scripts/remove-linux.sh agent
           sudo bash scripts/remove-linux.sh controller
           sudo bash scripts/remove-linux.sh relay
