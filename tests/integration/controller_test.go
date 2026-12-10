@@ -225,3 +225,50 @@ func TestMigrationRejectsUnknownVersion(t *testing.T) {
 		t.Fatal("opened unsupported schema")
 	}
 }
+
+func TestLegacySchemaUpgradePreservesEnrollment(t *testing.T) {
+	db, path := setup(t, "10.77.0.0/24")
+	ctx := t.Context()
+	_, token, err := db.CreateKey(ctx, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, public, err := api.NewKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	identity, err := db.Enroll(ctx, api.Enrollment{Token: token, Name: "legacy-node", PublicKey: public})
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, err := db.Device(ctx, identity.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Restore the exact legacy table layout after enrolling the fixture.
+	if _, err := db.ExecContext(ctx, "DROP TABLE device_inventory; DROP TABLE relay_config"); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	upgraded, err := database.Open(ctx, path, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer upgraded.Close()
+	if _, err = upgraded.SyncHeartbeat(ctx, identity.Credential, api.Heartbeat{Platform: "linux-arm64", Version: api.Version}, 30); err != nil {
+		t.Fatal(err)
+	}
+	after, err := upgraded.InventoryDevice(ctx, identity.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after.ID != before.ID || after.IP != before.IP || after.PublicKey != before.PublicKey || after.Name != before.Name ||
+		after.Platform != "linux-arm64" || after.Version != api.Version {
+		t.Fatalf("identity or inventory changed unexpectedly: %+v", after)
+	}
+	if _, err = upgraded.Enroll(ctx, api.Enrollment{Token: token, Name: "duplicate", PublicKey: public}); !errors.Is(err, api.ErrDenied) {
+		t.Fatalf("consumed legacy enrollment token became usable: %v", err)
+	}
+}

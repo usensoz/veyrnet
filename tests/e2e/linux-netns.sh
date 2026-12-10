@@ -3,6 +3,7 @@ set -euo pipefail
 [[ $EUID == 0 ]] || { echo 'Run as root on an isolated Linux test runner'; exit 1; }
 for tool in ip wg ping curl jq openssl python3; do command -v "$tool" >/dev/null; done
 bin=$(realpath "${1:-dist/linux-amd64}")
+test_dir=$(dirname "$(realpath "${BASH_SOURCE[0]}")")
 mode=${2:-direct}
 [[ $mode == direct || $mode == relay || $mode == ice || $mode == nat ]]
 soak_seconds=${VEYRNET_SOAK_SECONDS:-0}
@@ -158,7 +159,10 @@ jq -n --arg a "$aid" --arg b "$bid" '{groups:{a:[$a],b:[$b]},rules:[{action:"all
 ctl_cmd policy apply --state "$tmp/controller" --file "$tmp/policy"
 mkdir "$tmp/payload"
 echo 'veyrnet encrypted payload' >"$tmp/payload/proof"
+dd if=/dev/zero of="$tmp/payload/transfer.bin" bs=1M count=2 status=none
 ip netns exec "$b" python3 -m http.server 8080 --bind "$bip" --directory "$tmp/payload" >"$tmp/http.log" 2>&1 &
+pids+=("$!")
+ip netns exec "$b" python3 "$test_dir/udp-echo.py" server "$bip" >"$tmp/udp.log" 2>&1 &
 pids+=("$!")
 transfer() { ip netns exec "$a" curl -fsS --max-time 1 "http://$bip:8080/proof"; }
 wait_transfer() {
@@ -173,6 +177,10 @@ wait_transfer() {
 for i in {1..20}; do if transfer >/dev/null 2>&1; then break; fi; sleep .5; done
 [[ $(transfer) == 'veyrnet encrypted payload' ]]
 cli "$a" ping node3
+ip netns exec "$a" python3 "$test_dir/udp-echo.py" client "$bip"
+speed=$(ip netns exec "$a" curl -fsS --max-time 20 -o "$tmp/download.bin" -w '%{speed_download}' "http://$bip:8080/transfer.bin")
+cmp "$tmp/payload/transfer.bin" "$tmp/download.bin"
+echo "Mesh TCP download mode=$mode bytes=2097152 observed_bytes_per_second=$speed"
 cli "$a" peers --json | jq -e '.peers[0] | .handshake > 0 and .received_bytes > 0 and .sent_bytes > 0' >/dev/null
 if [[ $mode == relay ]]; then
   cli "$a" peers --json | jq -e '.relay == "connected" and .peers[0].path == "relay"' >/dev/null
@@ -254,7 +262,10 @@ while ip -n "$b" link show veyrnet0 >/dev/null 2>&1; do
   (( SECONDS-start < 15 )) || { echo 'revoked node interface did not go down'; exit 1; }
   sleep .25
 done
-cli "$a" peers --json | jq -e '.peers == []' >/dev/null
+until cli "$a" peers --json | jq -e '.peers == []' >/dev/null; do
+  (( SECONDS-start < 15 )) || { echo 'the surviving agent retained a revoked peer'; exit 1; }
+  sleep .25
+done
 stop_pid "$controller_pid"
 start=$SECONDS
 while ip -n "$a" link show veyrnet0 >/dev/null 2>&1; do

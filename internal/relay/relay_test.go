@@ -114,6 +114,19 @@ func TestTLSRelayAuthorizationAndDatagrams(t *testing.T) {
 	rogue := dial()
 	sendAuth(rogue, ticket(a, b, keyA), keyB)
 	expectClosed(rogue)
+	// A TLS-bound proof captured on one connection is invalid on another.
+	other := dial()
+	proofTicket := ticket(a, b, keyA)
+	proof, err := binding(other, proofTicket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	replayed := dial()
+	if err := writeFrame(replayed, auth, append(ed25519.Sign(keyA, proof), proofTicket...)); err != nil {
+		t.Fatal(err)
+	}
+	expectClosed(replayed)
+	_ = other.Close()
 	rogue = dial()
 	if err := writeFrame(rogue, packet, []byte(b+"opaque")); err != nil {
 		t.Fatal(err)

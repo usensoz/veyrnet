@@ -34,9 +34,20 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $setup = "$pwd\release\veyrnet-$version-windows-amd64-setup.exe"
           $app = "$env:ProgramFiles\Veyrnet"
+          $previous = "$env:RUNNER_TEMP\veyrnet-rc2-setup.exe"
+          $marker = "$env:ProgramData\Veyrnet\agent\tunnel-owner"
           try {
+            if ($version -ne 'v0.1.0-rc2') {
+              Invoke-WebRequest -UseBasicParsing -Uri 'https://github.com/usensoz/veyrnet/releases/download/v0.1.0-rc2/veyrnet-v0.1.0-rc2-windows-amd64-setup.exe' -OutFile $previous
+              if ((Get-FileHash -LiteralPath $previous -Algorithm SHA256).Hash -ne '163a79feadc7c7377412a82fb55985296ab9230ea660120ee11390771ee591d3') {
+                throw 'Published RC2 installer hash mismatch'
+              }
+              $result = Start-Process $previous -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/LOG=$pwd\release\prior.log" -Wait -PassThru
+              if ($result.ExitCode -ne 0) { throw 'Published RC2 setup failed' }
+              $owner = (Get-FileHash -LiteralPath $marker).Hash
+            }
             foreach ($step in 'install', 'upgrade') {
-              $result = Start-Process $setup -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/TYPE=desktop',"/LOG=$pwd\release\$step.log" -Wait -PassThru
+              $result = Start-Process $setup -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/COMPONENTS=agent,desktop',"/LOG=$pwd\release\$step.log" -Wait -PassThru
               if ($result.ExitCode -ne 0) { throw "Setup failed during $step" }
               if ((Get-Service VeyrNetAgent).Status -ne 'Running') { throw 'Agent is not running' }
               & "$app\veyrnet.exe" status --json
@@ -44,6 +55,9 @@ jobs:
               & "$app\veyrnet.exe" version --json
               if ($LASTEXITCODE) { throw 'Installed client version check failed' }
               if (!(Test-Path "$app\veyrnet-gui.exe")) { throw 'Desktop executable is missing' }
+              $currentOwner = (Get-FileHash -LiteralPath $marker).Hash
+              if ($owner -and $currentOwner -ne $owner) { throw 'Tunnel ownership marker changed during upgrade' }
+              $owner = $currentOwner
             }
           } finally {
             if (Test-Path "$app\unins000.exe") {

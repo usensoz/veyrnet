@@ -32,6 +32,17 @@ For Compose, initialize the existing `controller-state` volume first, then gener
 
 Run both agents with `--relay` for a relay-only test or `--ice` to prefer a reachable UDP path. Persist the options with `VEYRNET_RELAY=true` or `VEYRNET_ICE=true` in the Linux service environment. On Windows stop the installed agent before running a foreground agent under the same protected state. For a service, add the options to its administrator-managed configuration and restart it.
 
+In an elevated PowerShell session, set the installed Windows service environment without changing its executable or CA arguments.
+
+```powershell
+$serviceKey = 'HKLM:\SYSTEM\CurrentControlSet\Services\VeyrNetAgent'
+$existing = (Get-ItemProperty -LiteralPath $serviceKey -Name Environment -ErrorAction SilentlyContinue).Environment
+$options = @($existing | Where-Object { $_ -notmatch '^VEYRNET_(ICE|RELAY|STUN)=' })
+$options += 'VEYRNET_ICE=true', 'VEYRNET_STUN=stun:stun.example.org:3478'
+New-ItemProperty -LiteralPath $serviceKey -Name Environment -PropertyType MultiString -Value $options -Force
+Restart-Service VeyrNetAgent
+```
+
 ```sh
 # STUN machine, optional for same-LAN negotiation
 veyrnet-relay stun --listen :3478

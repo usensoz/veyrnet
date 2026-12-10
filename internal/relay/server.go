@@ -80,6 +80,8 @@ func (s *Server) handle(ctx context.Context, conn *tls.Conn) {
 				kind := byte(packet)
 				if data == nil {
 					kind = ack
+				} else if !s.canDeliver(current, string(data[:32]), time.Now().Unix()) {
+					continue
 				}
 				_ = conn.SetWriteDeadline(time.Now().Add(3 * time.Second))
 				if writeFrame(conn, kind, data) != nil {
@@ -157,6 +159,15 @@ func (s *Server) handle(ctx context.Context, conn *tls.Conn) {
 			return
 		}
 	}
+}
+
+func (s *Server) canDeliver(to *session, sender string, now int64) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	from := s.sessions[sender]
+	id := to.claims.Device
+	return from != nil && s.sessions[id] == to &&
+		permits(from.claims, id, now) && permits(to.claims, sender, now)
 }
 
 func permits(c claims, id string, now int64) bool {
