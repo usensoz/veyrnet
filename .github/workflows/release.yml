@@ -10,8 +10,56 @@ permissions:
 jobs:
   verify:
     uses: ./.github/workflows/ci.yml
-  package:
+  windows-installer:
     needs: verify
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
+        with:
+          go-version-file: go.mod
+      - name: Build and exercise Windows installer
+        shell: powershell
+        run: |
+          $match = Select-String -Path internal/api/api.go -Pattern '^const Version = "([^"]+)"$'
+          $version = $match.Matches[0].Groups[1].Value
+          go build -trimpath -o dist/windows-amd64/ ./cmd/...
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          & $iscc "/DVersion=$version" "/DBinaryDirectory=$pwd\dist\windows-amd64" "/DReleaseDirectory=$pwd\release" deployments/windows/veyrnet.iss
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $setup = "$pwd\release\veyrnet-$version-windows-amd64-setup.exe"
+          $app = "$env:ProgramFiles\Veyrnet"
+          try {
+            foreach ($step in 'install', 'upgrade') {
+              $result = Start-Process $setup -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/LOG=$pwd\release\$step.log" -Wait -PassThru
+              if ($result.ExitCode -ne 0) { throw "Setup failed during $step" }
+              if ((Get-Service VeyrNetAgent).Status -ne 'Running') { throw 'Agent is not running' }
+              & "$app\veyrnet.exe" status --json
+              if ($LASTEXITCODE) { throw 'Installed agent IPC check failed' }
+              & "$app\veyrnet.exe" version --json
+              if ($LASTEXITCODE) { throw 'Installed client version check failed' }
+            }
+          } finally {
+            if (Test-Path "$app\unins000.exe") {
+              $result = Start-Process "$app\unins000.exe" -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/LOG' -Wait -PassThru
+              if ($result.ExitCode -ne 0) { throw 'Uninstall failed' }
+              if (Get-Service VeyrNetAgent -ErrorAction SilentlyContinue) { throw 'Service survived uninstall' }
+              if (Test-Path "$app\veyrnet.exe") { throw 'CLI survived uninstall' }
+            }
+          }
+      - if: failure()
+        shell: powershell
+        run: Get-ChildItem release/*.log | Get-Content
+      - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f
+        with:
+          name: veyrnet-windows-installer
+          path: release/*-setup.exe
+          if-no-files-found: error
+  package:
+    needs: [verify, windows-installer]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
@@ -22,6 +70,10 @@ jobs:
           go-version-file: go.mod
       - run: go install github.com/CycloneDX/cyclonedx-gomod/cmd/cyclonedx-gomod@v1.12.0
       - run: bash scripts/build.sh
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: veyrnet-windows-installer
+          path: release/
       - name: Package binaries and SBOMs
         shell: bash
         run: |
@@ -38,6 +90,7 @@ jobs:
               cp scripts/*-agent.ps1 "$stage/"
             else
               cp -R deployments/systemd "$stage/"
+              cp scripts/{install,remove}-linux.sh "$stage/"
             fi
             for binary in veyrnet veyrnet-agent veyrnetd; do
               executable="$stage/$binary"
@@ -51,7 +104,7 @@ jobs:
             fi
           done
           git archive --format=tar.gz --prefix="veyrnet-$version/" --output="release/veyrnet-$version-source.tar.gz" HEAD
-          (cd release && sha256sum -- *.tar.gz *.zip > SHA256SUMS)
+          (cd release && sha256sum -- *.tar.gz *.zip *.exe > SHA256SUMS)
       - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f
         with:
           name: veyrnet-release-candidate

@@ -22,7 +22,7 @@ func Listen(dir string) (net.Listener, func(), error) {
 		return nil, nil, e
 	}
 	release := func() { _ = windows.CloseHandle(lock) }
-	l, e := winio.ListenPipe(pipe, &winio.PipeConfig{SecurityDescriptor: "D:P(A;;GA;;;SY)(A;;GA;;;BA)"})
+	l, e := winio.ListenPipe(pipe, &winio.PipeConfig{SecurityDescriptor: "D:P(D;;GA;;;NU)(A;;GA;;;SY)(A;;GA;;;BA)"})
 	if e != nil {
 		release()
 		return nil, nil, e

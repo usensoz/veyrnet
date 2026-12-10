@@ -97,7 +97,9 @@ func (b *native) Down(ctx context.Context) error {
 		if e = wait(ctx, s, svc.Stopped); e != nil {
 			return e
 		}
-		// Retain the demand-start SCM entry so the next reconciliation can reuse it.
+		if e = s.Delete(); e != nil && !errors.Is(e, windows.ERROR_SERVICE_MARKED_FOR_DELETE) {
+			return e
+		}
 	} else if !errors.Is(e, windows.ERROR_SERVICE_DOES_NOT_EXIST) {
 		return e
 	}

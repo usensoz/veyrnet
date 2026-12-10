@@ -2,4 +2,6 @@ package main
 
 import "context"
 
-func service(ctx context.Context, run func(context.Context) error) error { return run(ctx) }
+func service(ctx context.Context, run func(context.Context, func()) error) error {
+	return run(ctx, func() {})
+}

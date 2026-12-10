@@ -13,7 +13,7 @@ import (
 	"regexp"
 )
 
-const Version = "v0.1.0-rc.1"
+const Version = "v0.1.0-rc2"
 const MaxLease = 60
 
 var label = regexp.MustCompile("^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,62}$")

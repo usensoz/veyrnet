@@ -4,7 +4,7 @@
 
 VeyrNet is a self-hosted mesh VPN by Umut Şensöz. It uses HTTPS for enrollment and configuration, SQLite for controller state, and WireGuard for direct encrypted peer traffic. It requires no external account, commercial coordination service, or telemetry. [GitHub repository](https://github.com/usensoz/veyrnet) · [Author website](https://zelrah.dev)
 
-**v0.1.0-rc.1** is the first public release candidate. On Ubuntu 24.04 AMD64, the isolated network test verified HTTPS enrollment, encrypted WireGuard traffic, revocation, and offline lease expiry. Windows tunnel operation, Linux ARM64 runtime, and crash-resistant cleanup remain unverified. [Linux AMD64 test run](https://github.com/usensoz/veyrnet/actions/runs/48600039691/job/149343365108)
+**v0.1.0-rc2** is the second release candidate. On Ubuntu 24.04 AMD64, the baseline isolated network test verified HTTPS enrollment, encrypted WireGuard traffic, revocation, and offline lease expiry. Windows tunnel operation, Linux ARM64 runtime, and crash-resistant cleanup await verification. [Linux AMD64 test run](https://github.com/usensoz/veyrnet/actions/runs/48600039691/job/149343365108)
 
 ## Architecture
 
@@ -21,7 +21,7 @@ flowchart LR
 
 Each agent generates its WireGuard key locally. The controller sees public keys and connection metadata. Peer access requires an explicit bidirectional group rule. A local tunnel worker enforces the controller's short authorization lease.
 
-| Capability | v0.1.0-rc.1 |
+| Capability | v0.1.0-rc2 |
 | --- | --- |
 | Enrollment | Single-use expiring keys, separate device credentials, immutable IDs |
 | Addressing | Configurable RFC1918 IPv4 pool, peer-specific /32 routes |
@@ -43,7 +43,7 @@ Each agent generates its WireGuard key locally. The controller sees public keys 
 
 Build with Go 1.27.5 using `bash scripts/build.sh`, or download your target's binaries from [GitHub Releases](https://github.com/usensoz/veyrnet/releases). Check each download against `SHA256SUMS` before renaming it to its command name, keeping the `.exe` suffix on Windows. On Linux, install `wireguard-tools`, `iproute2`, and `iputils-ping` for a kernel with WireGuard support. Install the binaries in `/usr/local/bin` and use the [systemd units](deployments/systemd/) for persistent operation.
 
-On Windows, install [official WireGuard](https://www.wireguard.com/install/) in Program Files. From an elevated PowerShell session, install the agent and CLI. Add `-ControllerCA C:\path\ca.pem` for a private CA.
+On Windows, install [official WireGuard](https://www.wireguard.com/install/) in Program Files and run the AMD64 setup executable. For scripted installation with a private CA, use an elevated PowerShell session with an execution policy that trusts the script. Add `-ControllerCA C:\path\ca.pem` to the following command.
 
 ```powershell
 .\scripts\install-agent.ps1 -SourceDirectory .\dist\windows-amd64

@@ -1,5 +1,15 @@
 # Implementation status
 
+## v0.1.0-rc2 checkpoint
+
+- Baseline `13bc0a4` is the remote main commit after tag `v0.1.0-rc.1`. Local Go build, tests, vet, module verification and the source vulnerability scan passed. [Remote baseline CI](https://github.com/usensoz/veyrnet/actions/runs/48600681714)
+- RC2 adds readiness tracking, deadline-driven authorization expiry, local IPC restrictions and native Windows and Linux installation paths. Windows AMD64 and Linux AMD64/ARM64 cross-builds succeeded. The Windows setup compiled with WinGet-installed Inno Setup 6.7.3.
+- Host is Windows 11 AMD64 build 26300 with Windows PowerShell 5.1, Go 1.27.5, Git 2.56.1, Node.js 24.16.0, npm 12.2.1 and WireGuard 1.1.1. Windows reports a pending reboot. The bootstrap file is blocked by the host PowerShell execution policy. The local race build needs a C compiler. CI uses Linux for race testing.
+- The host has an existing Veyrnet service. Installer replacement and removal are assigned to the Windows CI runner. Windows real tunnel traffic, Linux ARM64 runtime and legacy Windows Server runtime need separate evidence.
+- Publication requires successful release CI and verified package checksums. Continue with the alpha connectivity work while RC2 validation runs.
+
+## v0.1.0-rc.1 baseline
+
 VeyrNet v0.1.0-rc.1 is a release candidate. The Linux AMD64 namespace test passed on GitHub Actions.
 
 | Phase | Status |

@@ -402,8 +402,3 @@ func (a *Agent) doctor(ctx context.Context) map[string]any {
 	return checks
 }
 func platform() string { return fmt.Sprintf("%s/%s", runtime.GOOS, runtime.GOARCH) }
-
-func (a *Agent) Stop() {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-}

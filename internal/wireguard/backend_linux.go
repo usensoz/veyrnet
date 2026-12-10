@@ -42,18 +42,18 @@ func (b *native) Check(ctx context.Context) map[string]string {
 	return r
 }
 func (b *native) link(ctx context.Context) (bool, error) {
+	interfaces, e := net.Interfaces()
+	if e != nil {
+		return false, e
+	}
 	var found bool
-	for _, i := range mustInterfaces() {
+	for _, i := range interfaces {
 		if i.Name == Name {
 			found = true
 			break
 		}
 	}
 	if !found {
-		// Distinguish absence from an enumeration failure.
-		if _, e := net.Interfaces(); e != nil {
-			return false, e
-		}
 		return false, nil
 	}
 	data, e := run(ctx, b.ip, "", "-j", "-d", "link", "show", "dev", Name)
@@ -71,7 +71,6 @@ func (b *native) link(ctx context.Context) (bool, error) {
 	}
 	return true, nil
 }
-func mustInterfaces() []net.Interface { i, _ := net.Interfaces(); return i }
 func (b *native) Down(ctx context.Context) error {
 	exists, e := b.link(ctx)
 	if e != nil {

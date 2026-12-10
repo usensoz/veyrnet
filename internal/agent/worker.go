@@ -139,18 +139,25 @@ func ServeWorker(ctx context.Context, b wireguard.Backend, in io.Reader, out io.
 			}
 		}
 	}()
-	tick := time.NewTicker(100 * time.Millisecond)
-	defer tick.Stop()
+	timer := time.NewTimer(time.Hour)
+	timer.Stop()
+	defer timer.Stop()
 	for {
 		if !deadline.IsZero() && !time.Now().Before(deadline) {
 			_ = down()
 		}
+		var expires <-chan time.Time
+		if !deadline.IsZero() {
+			timer.Reset(time.Until(deadline))
+			expires = timer.C
+		}
 		select {
 		case <-ctx.Done():
 			return nil
-		case <-tick.C:
+		case <-expires:
 			continue
 		case c, ok := <-input:
+			timer.Stop()
 			if !ok {
 				return nil
 			}
@@ -173,11 +180,11 @@ func ServeWorker(ctx context.Context, b wireguard.Backend, in io.Reader, out io.
 			case "down":
 				e = down()
 			case "stats":
-				op, cancel := context.WithTimeout(ctx, time.Second)
+				op, cancel := checkContext(ctx, deadline)
 				a.Stats, e = b.Stats(op)
 				cancel()
 			case "check":
-				op, cancel := context.WithTimeout(ctx, time.Second)
+				op, cancel := checkContext(ctx, deadline)
 				a.Checks = b.Check(op)
 				cancel()
 			default:
@@ -191,4 +198,12 @@ func ServeWorker(ctx context.Context, b wireguard.Backend, in io.Reader, out io.
 			}
 		}
 	}
+}
+
+func checkContext(ctx context.Context, deadline time.Time) (context.Context, context.CancelFunc) {
+	timeout := time.Second
+	if !deadline.IsZero() {
+		timeout = min(timeout, time.Until(deadline))
+	}
+	return context.WithTimeout(ctx, timeout)
 }

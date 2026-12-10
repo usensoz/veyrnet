@@ -64,7 +64,7 @@ func mainRun() error {
 	if !config.Privileged() {
 		return errors.New("run veyrnet-agent as root or an elevated Windows administrator")
 	}
-	return service(ctx, func(ctx context.Context) (err error) {
+	return service(ctx, func(ctx context.Context, ready func()) (err error) {
 		root, e := filepath.Abs(*dir)
 		if e != nil {
 			return e
@@ -133,7 +133,8 @@ func mainRun() error {
 			}
 		}()
 		go func() { defer close(done); a.Run(runCtx) }()
-		defer func() { stop(); <-done; a.Stop() }()
+		defer func() { stop(); <-done }()
+		ready()
 		return ipc.Serve(l, runCtx, a.Handle)
 	})
 }
