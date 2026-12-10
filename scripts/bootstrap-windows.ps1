@@ -45,7 +45,7 @@ foreach ($tool in $tools) {
         & $path @versionArguments
         if ($LASTEXITCODE) { throw "Version check failed for $($tool.Name)." }
     } else {
-        Write-Host (Get-Item -LiteralPath $path).VersionInfo.ProductVersion
+        & $path /? | Select-String 'Compiler engine version'
     }
 }
 

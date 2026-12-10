@@ -5,7 +5,7 @@ for tool in ip wg ping curl jq openssl python3; do command -v "$tool" >/dev/null
 bin=$(realpath "${1:-dist/linux-amd64}")
 test_dir=$(dirname "$(realpath "${BASH_SOURCE[0]}")")
 mode=${2:-direct}
-[[ $mode == direct || $mode == relay || $mode == ice || $mode == nat ]]
+[[ $mode == direct || $mode == relay || $mode == ice || $mode == nat || $mode == restrictive ]]
 soak_seconds=${VEYRNET_SOAK_SECONDS:-0}
 [[ $soak_seconds =~ ^[0-9]{1,5}$ ]] && (( 10#$soak_seconds <= 86400 ))
 tmp=$(mktemp -d /tmp/veyrnet-e2e.XXXXXX)
@@ -19,8 +19,8 @@ cleanup() {
   trap - EXIT
   if (( status != 0 )); then
     for ns in "$a" "$b"; do ip netns exec "$ns" wg show veyrnet0 2>/dev/null || true; done
-    if [[ $mode == nat ]]; then
-      for ns in "${routers[@]}"; do ip netns exec "$ns" iptables -nvL FORWARD || true; done
+    if [[ $mode == nat || $mode == restrictive ]]; then
+      for ns in "${routers[@]}"; do ip netns exec "$ns" nft list ruleset || true; done
       for capture in "$tmp"/udp-headers-*.txt; do tail -n 100 "$capture" 2>/dev/null || true; done
     fi
     cat "$tmp"/*.log 2>/dev/null || true
@@ -40,7 +40,7 @@ for pair in "$a:2" "$b:3"; do
   ns=${pair%:*}
   host=${pair#*:}
   outer=$ns
-  if [[ $mode == nat ]]; then
+  if [[ $mode == nat || $mode == restrictive ]]; then
     outer="veyr-r$host-$$"
     routers+=("$outer")
     ip netns add "$outer"
@@ -51,7 +51,7 @@ for pair in "$a:2" "$b:3"; do
   ip -n "$ctl" link set "v$host" up
   ip -n "$outer" addr add "192.0.2.$host/24" dev eth0
   ip -n "$outer" link set eth0 up
-  if [[ $mode == nat ]]; then
+  if [[ $mode == nat || $mode == restrictive ]]; then
     ip -n "$outer" link add lan type veth peer name eth0 netns "$ns"
     ip -n "$outer" addr add "172.2$host.10.1/24" dev lan
     ip -n "$outer" link set lan up
@@ -59,13 +59,42 @@ for pair in "$a:2" "$b:3"; do
     ip -n "$ns" link set eth0 up
     ip -n "$ns" route add default via "172.2$host.10.1"
     ip netns exec "$outer" sysctl -qw net.ipv4.ip_forward=1
-    ip netns exec "$outer" iptables -P FORWARD DROP
-    ip netns exec "$outer" iptables -A FORWARD -i lan -o eth0 -j ACCEPT
-    ip netns exec "$outer" iptables -A FORWARD -i eth0 -o lan -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
-    ip netns exec "$outer" iptables -t nat -A POSTROUTING -o eth0 -j MASQUERADE
+    if [[ $mode == nat ]]; then
+      # The lab router opens a dynamic cone mapping only after outbound traffic.
+      ip netns exec "$outer" nft -f - <<EOF
+table ip veyrnat {
+  set udp_mappings {
+    type inet_service
+    flags dynamic,timeout
+    timeout 45s
+  }
+  chain outbound {
+    type filter hook forward priority filter; policy drop;
+    iifname "lan" oifname "eth0" meta l4proto udp update @udp_mappings { udp sport } accept
+    iifname "lan" oifname "eth0" accept
+    iifname "eth0" oifname "lan" udp dport @udp_mappings accept
+    ct state established,related accept
+  }
+  chain inbound {
+    type nat hook prerouting priority dstnat; policy accept;
+    iifname "eth0" udp dport @udp_mappings dnat to 172.2$host.10.2
+  }
+  chain source {
+    type nat hook postrouting priority srcnat; policy accept;
+    oifname "eth0" masquerade
+  }
+}
+EOF
+    else
+      ip netns exec "$outer" iptables -P FORWARD DROP
+      ip netns exec "$outer" iptables -A FORWARD -i lan -o eth0 -j ACCEPT
+      ip netns exec "$outer" iptables -A FORWARD -i eth0 -o lan -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+      ip netns exec "$outer" iptables -t nat -A POSTROUTING -o eth0 -p udp -d "192.0.2.$((5-host))" -j MASQUERADE --random-fully
+      ip netns exec "$outer" iptables -t nat -A POSTROUTING -o eth0 -j MASQUERADE
+    fi
   fi
 done
-if [[ $mode == nat ]] && command -v tcpdump >/dev/null; then
+if [[ $mode == nat || $mode == restrictive ]] && command -v tcpdump >/dev/null; then
   for router in "${routers[@]}"; do
     ip netns exec "$router" tcpdump -l -nqi any udp >"$tmp/udp-headers-$router.txt" 2>/dev/null &
     pids+=("$!")
@@ -104,7 +133,7 @@ if [[ $mode != direct ]]; then
   relay_args=(--relay-address 192.0.2.1:9443 --relay-key "$tmp/controller/controller-relay.seed")
   agent_args=(--relay)
   if [[ $mode == ice ]]; then agent_args=(--ice); fi
-  if [[ $mode == nat ]]; then
+  if [[ $mode == nat || $mode == restrictive ]]; then
     ip netns exec "$ctl" "$bin/veyrnet-relay" stun --listen 192.0.2.1:3478 >"$tmp/stun.log" 2>&1 &
     pids+=("$!")
     agent_args=(--ice --stun stun:192.0.2.1:3478)
@@ -214,6 +243,13 @@ if [[ $mode == nat ]]; then
   cli "$a" peers --json | jq -e '.peers[0].path == "nat-direct"' >/dev/null
   stop_pid "$relay_pid"
   [[ $(transfer) == 'veyrnet encrypted payload' ]]
+fi
+if [[ $mode == restrictive ]]; then
+  for i in {1..8}; do
+    cli "$a" peers --json | jq -e '.peers[0].path == "relay"' >/dev/null
+    [[ $(transfer) == 'veyrnet encrypted payload' ]]
+    sleep 1
+  done
 fi
 if (( 10#$soak_seconds > 0 )); then
   soak_start=$SECONDS

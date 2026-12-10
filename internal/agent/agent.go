@@ -8,7 +8,6 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
@@ -539,4 +538,3 @@ func (a *Agent) doctor(ctx context.Context, probePeers bool) map[string]any {
 	a.mu.Unlock()
 	return checks
 }
-func platform() string { return fmt.Sprintf("%s/%s", runtime.GOOS, runtime.GOARCH) }
