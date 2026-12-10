@@ -50,6 +50,7 @@ jobs:
       - run: sudo bash tests/e2e/linux-netns.sh
       - run: sudo bash tests/e2e/linux-netns.sh dist/linux-amd64 relay
       - run: sudo bash tests/e2e/linux-netns.sh dist/linux-amd64 ice
+      - run: sudo bash tests/e2e/linux-netns.sh dist/linux-amd64 nat
   docker:
     runs-on: ubuntu-24.04
     steps:

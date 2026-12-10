@@ -74,6 +74,7 @@ type Peer struct {
 }
 type Status struct {
 	Controller     string     `json:"controller"`
+	Server         string     `json:"server,omitempty"`
 	Authentication string     `json:"authentication"`
 	Node           string     `json:"node,omitempty"`
 	IP             string     `json:"ip,omitempty"`
@@ -296,7 +297,7 @@ func (a *Agent) up(ctx context.Context, r ipc.Request) error {
 	return a.sync(ctx)
 }
 func (a *Agent) status() Status {
-	s := Status{Controller: a.controller, Authentication: a.auth, Node: a.s.Name, Issue: a.issue, Peers: []Peer{}, Relay: "disabled"}
+	s := Status{Controller: a.controller, Server: a.s.Server, Authentication: a.auth, Node: a.s.Name, Issue: a.issue, Peers: []Peer{}, Relay: "disabled"}
 	if a.relayProof != nil {
 		s.Relay = "disconnected"
 		if a.relay != nil && a.relay.Connected() && time.Now().Before(a.deadline) {

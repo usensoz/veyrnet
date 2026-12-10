@@ -4,11 +4,12 @@ set -euo pipefail
 for tool in ip wg ping curl jq openssl python3; do command -v "$tool" >/dev/null; done
 bin=$(realpath "${1:-dist/linux-amd64}")
 mode=${2:-direct}
-[[ $mode == direct || $mode == relay || $mode == ice ]]
+[[ $mode == direct || $mode == relay || $mode == ice || $mode == nat ]]
 tmp=$(mktemp -d /tmp/veyrnet-e2e.XXXXXX)
 ctl="veyr-c-$$"
 a="veyr-a-$$"
 b="veyr-b-$$"
+routers=()
 pids=()
 cleanup() {
   status=$?
@@ -19,7 +20,7 @@ cleanup() {
   fi
   for pid in "${pids[@]}"; do kill "$pid" 2>/dev/null || true; done
   for pid in "${pids[@]}"; do wait "$pid" 2>/dev/null || true; done
-  for ns in "$a" "$b" "$ctl"; do ip netns del "$ns" 2>/dev/null || true; done
+  for ns in "$a" "$b" "$ctl" "${routers[@]}"; do ip netns del "$ns" 2>/dev/null || true; done
   rm -rf -- "$tmp"
   exit "$status"
 }
@@ -31,11 +32,31 @@ ip -n "$ctl" link set br0 up
 for pair in "$a:2" "$b:3"; do
   ns=${pair%:*}
   host=${pair#*:}
-  ip -n "$ctl" link add "v$host" type veth peer name eth0 netns "$ns"
+  outer=$ns
+  if [[ $mode == nat ]]; then
+    outer="veyr-r$host-$$"
+    routers+=("$outer")
+    ip netns add "$outer"
+    ip -n "$outer" link set lo up
+  fi
+  ip -n "$ctl" link add "v$host" type veth peer name eth0 netns "$outer"
   ip -n "$ctl" link set "v$host" master br0
   ip -n "$ctl" link set "v$host" up
-  ip -n "$ns" addr add "192.0.2.$host/24" dev eth0
-  ip -n "$ns" link set eth0 up
+  ip -n "$outer" addr add "192.0.2.$host/24" dev eth0
+  ip -n "$outer" link set eth0 up
+  if [[ $mode == nat ]]; then
+    ip -n "$outer" link add lan type veth peer name eth0 netns "$ns"
+    ip -n "$outer" addr add "172.2$host.10.1/24" dev lan
+    ip -n "$outer" link set lan up
+    ip -n "$ns" addr add "172.2$host.10.2/24" dev eth0
+    ip -n "$ns" link set eth0 up
+    ip -n "$ns" route add default via "172.2$host.10.1"
+    ip netns exec "$outer" sysctl -qw net.ipv4.ip_forward=1
+    ip netns exec "$outer" iptables -P FORWARD DROP
+    ip netns exec "$outer" iptables -A FORWARD -i lan -o eth0 -j ACCEPT
+    ip netns exec "$outer" iptables -A FORWARD -i eth0 -o lan -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+    ip netns exec "$outer" iptables -t nat -A POSTROUTING -o eth0 -j MASQUERADE
+  fi
 done
 openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 1 \
   -subj /CN=veyrnet-test -addext subjectAltName=IP:192.0.2.1 \
@@ -62,6 +83,11 @@ if [[ $mode != direct ]]; then
   relay_args=(--relay-address 192.0.2.1:9443 --relay-key "$tmp/controller/controller-relay.seed")
   agent_args=(--relay)
   if [[ $mode == ice ]]; then agent_args=(--ice); fi
+  if [[ $mode == nat ]]; then
+    ip netns exec "$ctl" "$bin/veyrnet-relay" stun --listen 192.0.2.1:3478 >"$tmp/stun.log" 2>&1 &
+    pids+=("$!")
+    agent_args=(--ice --stun stun:192.0.2.1:3478)
+  fi
   start_relay
 fi
 ip netns exec "$ctl" "$bin/veyrnetd" serve --state "$tmp/controller" \
@@ -130,6 +156,16 @@ if [[ $mode == ice ]]; then
   ip netns exec "$a" iptables -D OUTPUT -o eth0 -p udp -j DROP
   for i in {1..55}; do if selected_path direct; then break; fi; sleep 1; done
   selected_path direct
+  [[ $(transfer) == 'veyrnet encrypted payload' ]]
+fi
+if [[ $mode == nat ]]; then
+  for i in {1..35}; do
+    if cli "$a" peers --json | jq -e '.peers[0].path == "nat-direct"' >/dev/null; then break; fi
+    sleep 1
+  done
+  cli "$a" peers --json | jq -e '.peers[0].path == "nat-direct"' >/dev/null
+  kill "$relay_pid"
+  wait "$relay_pid"
   [[ $(transfer) == 'veyrnet encrypted payload' ]]
 fi
 start=$SECONDS

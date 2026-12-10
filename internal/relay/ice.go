@@ -2,6 +2,8 @@ package relay
 
 import (
 	"context"
+	crand "crypto/rand"
+	"encoding/base64"
 	"errors"
 	"math/rand/v2"
 	"net"
@@ -41,9 +43,15 @@ func newICE(parent context.Context, socket *net.UDPConn, stunServer *stun.URI, l
 	p := &icePath{cancel: cancel, done: make(chan struct{}), remote: make(chan api.ICEOffer, 1)}
 	go func() {
 		defer close(p.done)
+		var credentials [42]byte
+		if _, err := crand.Read(credentials[:]); err != nil {
+			return
+		}
+		ufrag := base64.RawStdEncoding.EncodeToString(credentials[:12])
+		password := base64.RawStdEncoding.EncodeToString(credentials[12:])
 		delay := time.Second
 		for ctx.Err() == nil {
-			if p.connect(ctx, socket, stunServer, local, peer, mesh) {
+			if p.connect(ctx, socket, stunServer, local, peer, mesh, ufrag, password) {
 				delay = time.Second
 			}
 			select {
@@ -103,7 +111,7 @@ func (p *icePath) selected() (*ice.Conn, string) {
 	return p.conn, p.kind
 }
 
-func (p *icePath) connect(ctx context.Context, socket *net.UDPConn, stunServer *stun.URI, local, peer string, mesh netip.Prefix) bool {
+func (p *icePath) connect(ctx context.Context, socket *net.UDPConn, stunServer *stun.URI, local, peer string, mesh netip.Prefix, ufrag, password string) bool {
 	types := []ice.CandidateType{ice.CandidateTypeHost}
 	var servers []*stun.URI
 	if stunServer != nil {
@@ -112,6 +120,7 @@ func (p *icePath) connect(ctx context.Context, socket *net.UDPConn, stunServer *
 	}
 	a, err := ice.NewAgentWithOptions(
 		ice.WithUrls(servers), ice.WithCandidateTypes(types),
+		ice.WithLocalCredentials(ufrag, password),
 		ice.WithNetworkTypes([]ice.NetworkType{ice.NetworkTypeUDP4, ice.NetworkTypeUDP6}),
 		ice.WithMulticastDNSMode(ice.MulticastDNSModeDisabled),
 		ice.WithContinualGatheringPolicy(ice.GatherContinually),

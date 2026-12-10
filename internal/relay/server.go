@@ -100,7 +100,7 @@ func (s *Server) handle(ctx context.Context, conn *tls.Conn) {
 		s.mu.Unlock()
 	}()
 	epoch := time.Now()
-	count := 0
+	count, authorizations := 0, 0
 	for {
 		kind, data, err := readFrame(conn)
 		if err != nil {
@@ -108,7 +108,7 @@ func (s *Server) handle(ctx context.Context, conn *tls.Conn) {
 		}
 		now := time.Now()
 		if now.Sub(epoch) >= time.Second {
-			count, epoch = 0, now
+			count, authorizations, epoch = 0, 0, now
 		}
 		count++
 		if count > s.PacketsPerSecond {
@@ -116,7 +116,8 @@ func (s *Server) handle(ctx context.Context, conn *tls.Conn) {
 		}
 		switch kind {
 		case auth:
-			if len(data) <= ed25519.SignatureSize {
+			authorizations++
+			if authorizations > 4 || len(data) <= ed25519.SignatureSize {
 				return
 			}
 			ticket := string(data[ed25519.SignatureSize:])

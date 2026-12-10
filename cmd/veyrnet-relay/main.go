@@ -31,7 +31,7 @@ func main() {
 
 func run(args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: veyrnet-relay keygen|serve|version")
+		return errors.New("usage: veyrnet-relay keygen|serve|stun|version")
 	}
 	flags := flag.NewFlagSet(args[0], flag.ContinueOnError)
 	switch args[0] {
@@ -49,6 +49,14 @@ func run(args []string) error {
 		return generate(*dir)
 	case "serve":
 		return serve(flags, args[1:])
+	case "stun":
+		listen := flags.String("listen", ":3478", "UDP listen address")
+		if err := flags.Parse(args[1:]); err != nil || flags.NArg() != 0 {
+			return api.ErrInput
+		}
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		return relay.ServeSTUN(ctx, *listen)
 	default:
 		return api.ErrInput
 	}
@@ -112,7 +120,7 @@ func serve(flags *flag.FlagSet, args []string) error {
 	defer cancel()
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
-	server := &http.Server{Handler: mux, ReadHeaderTimeout: 2 * time.Second, WriteTimeout: 2 * time.Second, MaxHeaderBytes: 8192}
+	server := &http.Server{Handler: mux, ReadHeaderTimeout: 2 * time.Second, WriteTimeout: 2 * time.Second, IdleTimeout: 5 * time.Second, MaxHeaderBytes: 8192}
 	done := make(chan error, 2)
 	go func() { done <- server.Serve(healthListener) }()
 	engine := &relay.Server{Key: pub, Connections: *connections, Queue: *queue, PacketsPerSecond: *packetRate}

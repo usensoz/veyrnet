@@ -19,6 +19,7 @@ AppCopyright=Copyright (C) 2026 Umut Şensöz
 DefaultDirName={autopf}\Veyrnet
 DisableDirPage=yes
 DisableProgramGroupPage=yes
+DefaultGroupName=Veyrnet
 PrivilegesRequired=admin
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
@@ -31,12 +32,25 @@ OutputBaseFilename=veyrnet-{#Version}-windows-amd64-setup
 LicenseFile=..\..\LICENSE
 Compression=lzma2
 
+[Types]
+Name: "standard"; Description: "Headless agent and CLI"
+Name: "desktop"; Description: "Agent, CLI and Windows desktop"
+Name: "custom"; Description: "Custom installation"; Flags: iscustom
+
+[Components]
+Name: "agent"; Description: "Veyrnet agent and CLI"; Types: standard desktop custom; Flags: fixed
+Name: "desktop"; Description: "Veyrnet desktop"; Types: desktop
+
 [Files]
 Source: "{#BinaryDirectory}\veyrnet.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#BinaryDirectory}\veyrnet-agent.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#BinaryDirectory}\veyrnet-gui.exe"; DestDir: "{app}"; Flags: ignoreversion; Components: desktop
 Source: "..\..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\THIRD_PARTY_NOTICES.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\licenses\*"; DestDir: "{app}\licenses"; Flags: ignoreversion recursesubdirs createallsubdirs
+
+[Icons]
+Name: "{group}\Veyrnet"; Filename: "{app}\veyrnet-gui.exe"; Components: desktop
 
 [Code]
 const
@@ -85,6 +99,7 @@ begin
   else if not (SafePath(ExpandConstant('{app}')) and
                SafePath(ExpandConstant('{app}\veyrnet.exe')) and
                SafePath(ExpandConstant('{app}\veyrnet-agent.exe')) and
+               SafePath(ExpandConstant('{app}\veyrnet-gui.exe')) and
                SafePath(ExpandConstant('{app}\controller-ca.pem')) and
                SafePath(ExpandConstant('{app}\LICENSE')) and
                SafePath(ExpandConstant('{app}\THIRD_PARTY_NOTICES.md')) and

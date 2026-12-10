@@ -27,6 +27,8 @@ jobs:
           $version = $match.Matches[0].Groups[1].Value
           go build -trimpath -o dist/windows-amd64/ ./cmd/...
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          go build -trimpath -ldflags '-H windowsgui' -o dist/windows-amd64/veyrnet-gui.exe ./cmd/veyrnet-gui
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           & $iscc "/DVersion=$version" "/DBinaryDirectory=$pwd\dist\windows-amd64" "/DReleaseDirectory=$pwd\release" deployments/windows/veyrnet.iss
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
@@ -34,13 +36,14 @@ jobs:
           $app = "$env:ProgramFiles\Veyrnet"
           try {
             foreach ($step in 'install', 'upgrade') {
-              $result = Start-Process $setup -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/LOG=$pwd\release\$step.log" -Wait -PassThru
+              $result = Start-Process $setup -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/TYPE=desktop',"/LOG=$pwd\release\$step.log" -Wait -PassThru
               if ($result.ExitCode -ne 0) { throw "Setup failed during $step" }
               if ((Get-Service VeyrNetAgent).Status -ne 'Running') { throw 'Agent is not running' }
               & "$app\veyrnet.exe" status --json
               if ($LASTEXITCODE) { throw 'Installed agent IPC check failed' }
               & "$app\veyrnet.exe" version --json
               if ($LASTEXITCODE) { throw 'Installed client version check failed' }
+              if (!(Test-Path "$app\veyrnet-gui.exe")) { throw 'Desktop executable is missing' }
             }
           } finally {
             if (Test-Path "$app\unins000.exe") {
@@ -48,6 +51,7 @@ jobs:
               if ($result.ExitCode -ne 0) { throw 'Uninstall failed' }
               if (Get-Service VeyrNetAgent -ErrorAction SilentlyContinue) { throw 'Service survived uninstall' }
               if (Test-Path "$app\veyrnet.exe") { throw 'CLI survived uninstall' }
+              if (Test-Path "$app\veyrnet-gui.exe") { throw 'Desktop executable survived uninstall' }
             }
           }
       - if: failure()
@@ -92,7 +96,9 @@ jobs:
               cp -R deployments/systemd "$stage/"
               cp scripts/{install,remove}-linux.sh "$stage/"
             fi
-            for binary in veyrnet veyrnet-agent veyrnetd veyrnet-relay; do
+            binaries=(veyrnet veyrnet-agent veyrnetd veyrnet-relay)
+            if [[ "$target" == windows-* ]]; then binaries+=(veyrnet-gui); fi
+            for binary in "${binaries[@]}"; do
               executable="$stage/$binary"
               if [[ "$target" == windows-* ]]; then executable+=".exe"; fi
               cyclonedx-gomod bin -std -version "$version" -json -output "$stage/$binary.sbom.json" "$executable"
