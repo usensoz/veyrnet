@@ -71,7 +71,7 @@ jobs:
       - if: failure()
         shell: powershell
         run: Get-ChildItem release/*.log | Get-Content
-      - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: veyrnet-windows-installer
           path: release/*-setup.exe
@@ -125,7 +125,7 @@ jobs:
           done
           git archive --format=tar.gz --prefix="veyrnet-$version/" --output="release/veyrnet-$version-source.tar.gz" HEAD
           (cd release && sha256sum -- *.tar.gz *.zip *.exe > SHA256SUMS)
-      - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: veyrnet-release-candidate
           path: release/
