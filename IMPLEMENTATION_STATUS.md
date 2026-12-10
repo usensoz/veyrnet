@@ -8,15 +8,23 @@
 - The host has an existing Veyrnet service. Installer replacement and removal are assigned to the Windows CI runner. Windows real tunnel traffic, Linux ARM64 runtime and legacy Windows Server runtime need separate evidence.
 - RC2 tag points to `a9c4bce`. Windows Server 2025 CI passed initial setup, in-place installation, installed CLI/IPC and uninstallation. Linux AMD64 CI passed direct WireGuard packet exchange, revocation and offline teardown. Docker, automated Linux race tests, Go vulnerability scans and packaging passed. [RC2 release workflow](https://github.com/usensoz/veyrnet/actions/runs/48606268815)
 
-## Alpha connectivity checkpoint
+## v0.2.0-alpha.1 checkpoint
 
-- Implemented configurable TLS 1.3 relay transport with controller-signed, channel-bound device grants, bilateral policy enforcement and bounded queues. Agents use per-peer loopback proxy sockets to carry opaque WireGuard datagrams.
-- Windows AMD64 application tests passed, including actual TLS relay authorization and frame delivery. The in-process forwarding queue benchmark on Go 1.27.5, Windows 11 AMD64, Core i5-13420H measured 59.64 ns/op, 0 B/op and 0 allocs/op at a 1280-byte payload. This benchmark excludes socket I/O and encryption.
-- Next verify Linux namespace traffic, revocation, and relay restart. Add same-transport ICE discovery and negotiation, then verify direct preference and fallback before labeling the features ready.
+- Tag points to `380ddeb`. Implemented configurable TLS 1.3 relay transport with controller-signed, channel-bound device grants, bilateral policy enforcement and bounded queues. Agents forward opaque WireGuard datagrams over an authenticated relay session or the ICE transport. STUN discovery and UDP data use the same bound socket when STUN is configured.
+- Ubuntu AMD64 CI verified direct and relayed ICMP, UDP and TCP transfer, same-LAN ICE preference, fallback and direct recovery, traversal across two port-preserving NAT routers, relay fallback under endpoint-dependent UDP mappings, revocation and offline expiry. Ubuntu ARM64 passed direct and relay traffic. Windows Server 2022 and 2025 passed automated Go checks. [Alpha source CI](https://github.com/usensoz/veyrnet/actions/runs/48613095459)
+- A Windows 11 fixture launched the native desktop and identified the Connect, Disconnect, Copy mesh IP, Diagnostics, Settings and About controls by their Win32 button names. Desktop actions and Windows tunnel traffic still require an authorized two-peer test.
+- The original RC1, RC2, local alpha build and RC2 rollback opened the same Windows SQLite fixture and preserved its enrollment key record. An integration test exercises enrolled device ID, key, address and credential preservation on the legacy schema. [Release workflow](https://github.com/usensoz/veyrnet/actions/runs/48613646347)
+
+## v0.2.0-rc.1 checkpoint
+
+- Stable remains gated on physical Windows packet exchange, GUI workflow tests, supported distributions and Windows releases, separate-internet NAT/relay tests, and verified full-path upgrades and rollback. The release candidate continues with native installer and service verification, policy lookup improvements, additional transport tests, and measurable soak runs.
+- Last local successful cross-build covered Windows AMD64, Linux AMD64 and Linux ARM64 on Go 1.27.5 and the optional desktop. Local Go tests, vet, module verification and the source vulnerability scan passed. Local race testing needs a C compiler. Linux GitHub Actions runs the race detector and source scan.
+- Benchmarks on Windows 11 build 26300, Go 1.27.5, Core i5-13420H measured 1.321 ms/op for creation of a key plus enrollment, 44.37 µs/op for a local synchronization without authorized peers, and 75.15 ns/op for routing a 1280-byte datagram through an in-process relay queue. [Measurement details](docs/validation.md)
+- Next use the release workflow to verify candidate packaging, then exercise the owner compatibility and upgrade matrix on verified artifacts before assigning a Stable label.
 
 ## v0.1.0-rc.1 baseline
 
-VeyrNet v0.1.0-rc.1 is a release candidate. The Linux AMD64 namespace test passed on GitHub Actions.
+Veyrnet v0.1.0-rc.1 is a release candidate. The Linux AMD64 namespace test passed on GitHub Actions.
 
 | Phase | Status |
 | --- | --- |

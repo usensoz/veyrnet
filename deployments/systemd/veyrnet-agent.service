@@ -1,5 +1,5 @@
 [Unit]
-Description=VeyrNet WireGuard agent
+Description=Veyrnet WireGuard agent
 After=network-online.target
 Wants=network-online.target
 

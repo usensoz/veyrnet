@@ -68,7 +68,7 @@ func (b *native) link(ctx context.Context) (bool, error) {
 		} `json:"linkinfo"`
 	}
 	if json.Unmarshal(data, &l) != nil || len(l) != 1 || l[0].Alias != b.owner || l[0].Info.Kind != "wireguard" {
-		return false, errors.New("veyrnet0 exists and is not owned by this VeyrNet state directory")
+		return false, errors.New("veyrnet0 exists and is not owned by this Veyrnet state directory")
 	}
 	return true, nil
 }

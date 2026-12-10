@@ -41,7 +41,7 @@ func run(args []string) error {
 		return nil
 	}
 	if args[0] == "version" {
-		fmt.Println("VeyrNet " + api.Version)
+		fmt.Println("Veyrnet " + api.Version)
 		return nil
 	}
 	command := args[0]

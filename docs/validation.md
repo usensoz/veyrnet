@@ -7,12 +7,13 @@
 | Windows 11 AMD64, build 26300 | Local agent and CLI smoke; native desktop window and control creation | Desktop enrollment and tunnel traffic on two Windows devices |
 | Windows Server 2025 AMD64 | CI compile, Go tests, installer lifecycle on release jobs | WireGuard traffic with a native server peer |
 | Windows 10 AMD64 | Windows AMD64 cross-build | Installer, GUI, service and packet exchange |
-| Windows Server 2016, 2019, 2022 AMD64 | Windows AMD64 cross-build | Service lifecycle, WireGuard driver availability, packet exchange and upgrade |
+| Windows Server 2022 AMD64 | Windows AMD64 build and Go CI | Service lifecycle, native WireGuard packet exchange and upgrade |
+| Windows Server 2016, 2019 AMD64 | Windows AMD64 cross-build | Service lifecycle, WireGuard driver availability, packet exchange and upgrade |
 | Windows Server 2012 R2 | Unsupported by the current Go runtime | Use a current Windows release for the agent or use a supported Linux peer |
 | Ubuntu 24.04 AMD64 | CI network namespaces, encrypted ICMP and TCP traffic, revocation and lease expiry | Physical NIC and internet tests |
 | Debian AMD64 | Linux AMD64 cross-build | Native package installation and runtime |
-| Linux ARM64 | Linux ARM64 cross-build | Native controller, agent, relay and WireGuard traffic |
-| Restrictive networks and separate internet links | Isolated relay and filtered UDP verification | External NAT types, IPv6, captive or proxy-only environments |
+| Ubuntu 24.04 ARM64 | CI verified native controller, agent, relay, direct and relayed ICMP/UDP/TCP traffic | Physical ARM64 and other distributions |
+| Port-preserving and restrictive NAT | Linux AMD64 namespaces verified direct across two NAT routers, relay over destination-dependent NAT, and direct recovery after unblocking UDP | Separate internet links, external IPv6 paths, captive or proxy-only environments |
 
 Review the specific release workflow before interpreting any build or CI result. [Go platform requirements](https://go.dev/wiki/MinimumRequirements#windows)
 
@@ -37,10 +38,12 @@ Stop services before copying state. Back up the complete controller state and ag
 4. Stop services before rollback. Reinstall the preceding binaries and matching GUI/installer. The v0.2 inventory tables add metadata to the existing SQLite schema, allowing the older direct controller to read and update the existing core state. Stop the new client options `--ice` and `--relay` when reverting the agent.
 5. Restore the saved snapshot only if the core state has become unusable. Review revocations and consumed enrollment keys before restoring connectivity because a stale snapshot can resurrect them.
 
-The published RC1 already used Veyrnet paths. Repository history includes no older MeshForge packaging or state schema from which an automatic migration can be verified. For an independently installed older build, keep the original state protected, identify its file layout, and test a copy in isolation before any migration.
+The published RC1 already used Veyrnet paths. Repository history includes no older pre-release packaging or state schema from which an automatic migration can be verified. For an independently installed older build, keep the original state protected, identify its file layout, and test a copy in isolation before any migration.
 
 ## Soak and measurement
 
 Run `sudo bash tests/e2e/soak-linux.sh dist/linux-amd64 60` on an isolated Linux runner. To run for 24 hours pass `86400` in place of `60`. The test emits elapsed time and Linux process RSS/CPU tick samples. Treat namespace reliability and benchmark figures as evidence for the specified runner only.
 
-`go test ./internal/relay -run '^$' -bench . -benchmem` measures the in-process relay routing queue. A Windows 11 build 26300 host with Go 1.27.5 and Core i5-13420H measured 59.64 ns/op and 0 allocs/op for a 1280-byte payload. Packet forwarding over TLS and throughput across an actual network require separate measurement.
+`go test ./internal/database ./internal/relay -run '^$' -bench . -benchmem` measures individual operations. A Windows 11 build 26300 host with Go 1.27.5 and Core i5-13420H measured 1.321 ms/op for key creation and enrollment, 44.37 µs/op for synchronization without authorized peers, and 75.15 ns/op with 0 allocs/op for in-process forwarding of a 1280-byte datagram.
+
+An Ubuntu 24.04 AMD64 CI runner completed a 45-second relay soak with controller and agent restarts, repeated session reconciliation, and tunnel down/up cycles. The controller RSS samples were 13,360–14,184 KiB, the two agent parent process samples were 15,216–17,056 KiB, and the relay samples were 8,948–9,600 KiB. Separate namespace runs transferred a verified 2 MiB file at approximately 280 MB/s through native direct WireGuard and 47 MB/s through the TLS relay. These are single small transfers on one virtual host. [CI samples](https://github.com/usensoz/veyrnet/actions/runs/48612487633)

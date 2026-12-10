@@ -1,8 +1,8 @@
-# VeyrNet
+# Veyrnet
 
 **Your network. Your infrastructure. Your rules.**
 
-VeyrNet is a self-hosted mesh VPN by Umut Şensöz. It uses HTTPS for enrollment and configuration, SQLite for controller state, and WireGuard for direct encrypted peer traffic. It requires no external account, commercial coordination service, or telemetry. [GitHub repository](https://github.com/usensoz/veyrnet) · [Author website](https://zelrah.dev)
+Veyrnet is a self-hosted mesh VPN by Umut Şensöz. It uses HTTPS for enrollment and configuration, SQLite for controller state, and WireGuard for direct encrypted peer traffic. It requires no external account, commercial coordination service, or telemetry. [GitHub repository](https://github.com/usensoz/veyrnet) · [Author website](https://zelrah.dev)
 
 The v0.2 series adds experimental self-hosted relay and ICE connectivity alongside direct WireGuard. Consult the release notes and [compatibility matrix](docs/validation.md) for the environments and transports verified for each build.
 
@@ -51,7 +51,7 @@ On Windows, install [official WireGuard](https://www.wireguard.com/install/) in 
 
 ```powershell
 .\scripts\install-agent.ps1 -SourceDirectory .\dist\windows-amd64
-& "$env:ProgramFiles\VeyrNet\veyrnet.exe" version
+& "$env:ProgramFiles\Veyrnet\veyrnet.exe" version
 ```
 
 ## Start a controller
@@ -102,7 +102,7 @@ veyrnet up --server https://vpn.example.com:8443 --name backup --endpoint 192.0.
 }
 ```
 
-A NATed client can omit its endpoint and initiate to a peer with a reachable endpoint. Permit the configured WireGuard UDP port in the existing firewall of a reachable peer and forward the port where needed. Controller HTTPS connectivity does not establish UDP peer connectivity. VeyrNet installs IPv4 peer routes and leaves default gateways alone.
+A NATed client can omit its endpoint and initiate to a peer with a reachable endpoint. Permit the configured WireGuard UDP port in the existing firewall of a reachable peer and forward the port where needed. Controller HTTPS connectivity does not establish UDP peer connectivity. Veyrnet installs IPv4 peer routes and leaves default gateways alone.
 
 For automatic endpoint negotiation or TCP relay, follow [self-hosted connectivity setup](docs/connectivity.md). On Windows, choose the Desktop setup component and launch Veyrnet from Start. The desktop prompts for administrator approval to access the protected local agent pipe.
 

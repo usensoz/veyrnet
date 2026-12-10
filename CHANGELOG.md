@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.2.0-rc.1
+
+- Use indexed peer lookups and expand access rules for the requesting device during synchronization.
+- Validate Linux systemd installation, upgrade and removal, preserve enrollment state across compatible database upgrades, and build component archives for Linux controllers and relays.
+- Record CPU ticks in repeatable namespace soak tests and report native Windows or Linux platform details in diagnostics.
+- Keep the stable gate open for physical Windows tunnel, cross-internet connectivity and remaining upgrade validation.
+
 ## v0.2.0-alpha.1
 
 - Add opt-in self-hosted TLS relay and STUN services. Relay authorization uses short-lived controller grants bound to each device and TLS session.

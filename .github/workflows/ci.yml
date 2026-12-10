@@ -64,7 +64,41 @@ jobs:
         env:
           MODE: ${{ matrix.mode }}
       - if: matrix.mode == 'soak'
-        run: sudo bash tests/e2e/soak-linux.sh dist/native 45
+        run: sudo bash tests/e2e/soak-linux.sh dist/native 90
+  linux-installation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
+        with:
+          go-version-file: go.mod
+      - run: sudo apt-get update && sudo apt-get install -y wireguard-tools iproute2
+      - run: CGO_ENABLED=0 go build -trimpath -o dist/native/ ./cmd/...
+      - name: Install, upgrade and remove systemd services
+        run: |
+          sudo bash scripts/install-linux.sh dist/native agent
+          sudo bash scripts/install-linux.sh dist/native controller
+          sudo bash scripts/install-linux.sh dist/native relay
+          sudo systemctl is-active veyrnet-agent
+          sudo veyrnet status --json
+          sudo -u veyrnetd veyrnetd init --state /var/lib/veyrnetd
+          before=$(sudo sha256sum /var/lib/veyrnet/agent/tunnel-owner)
+          sudo bash scripts/install-linux.sh dist/native agent
+          test "$before" = "$(sudo sha256sum /var/lib/veyrnet/agent/tunnel-owner)"
+          sudo veyrnet status --json
+          sudo bash scripts/remove-linux.sh agent
+          sudo bash scripts/remove-linux.sh controller
+          sudo bash scripts/remove-linux.sh relay
+          test ! -e /usr/local/bin/veyrnet-agent
+          test ! -e /usr/local/bin/veyrnetd
+          test ! -e /usr/local/bin/veyrnet-relay
+          test "$before" = "$(sudo sha256sum /var/lib/veyrnet/agent/tunnel-owner)"
+          sudo test -f /var/lib/veyrnetd/controller.db
+      - if: failure()
+        run: sudo journalctl -u veyrnet-agent -u veyrnetd -u veyrnet-relay --no-pager
   docker:
     runs-on: ubuntu-24.04
     steps:

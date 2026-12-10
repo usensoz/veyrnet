@@ -269,16 +269,23 @@ WHERE device_inventory.platform<>excluded.platform OR device_inventory.version<>
 		if e := json.Unmarshal(data, &p); e != nil {
 			return e
 		}
-		allowed, e := p.Compile()
+		allowed, e := p.Peers(n.Self.ID)
 		if e != nil {
 			return e
 		}
 		n.Peers = make([]api.Device, 0)
-		ids := allowed[n.Self.ID]
-		if len(ids) == 0 {
+		if len(allowed) == 0 {
 			return nil
 		}
-		rows, e := t.QueryContext(ctx, "SELECT "+columns+" FROM devices WHERE revoked=0 ORDER BY id")
+		ids := make([]string, 0, len(allowed))
+		for id := range allowed {
+			ids = append(ids, id)
+		}
+		idJSON, e := json.Marshal(ids)
+		if e != nil {
+			return e
+		}
+		rows, e := t.QueryContext(ctx, "SELECT "+columns+" FROM devices WHERE revoked=0 AND id IN (SELECT value FROM json_each(?)) ORDER BY id", string(idJSON))
 		if e != nil {
 			return e
 		}
@@ -288,9 +295,7 @@ WHERE device_inventory.platform<>excluded.platform OR device_inventory.version<>
 			if e != nil {
 				return e
 			}
-			if ids[d.ID] {
-				n.Peers = append(n.Peers, d)
-			}
+			n.Peers = append(n.Peers, d)
 		}
 		return rows.Err()
 	})

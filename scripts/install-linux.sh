@@ -50,7 +50,11 @@ for binary in "${binaries[@]}"; do
   mv -fT -- "$stage" "/usr/local/bin/$binary"
   trap - EXIT
 done
-install -m 0644 -o root -g root "$units/$unit.service" "/etc/systemd/system/$unit.service"
+stage=$(mktemp "/etc/systemd/system/.$unit.service.XXXXXXXX")
+trap 'rm -f -- "$stage"' EXIT
+install -m 0644 -o root -g root "$units/$unit.service" "$stage"
+mv -fT -- "$stage" "/etc/systemd/system/$unit.service"
+trap - EXIT
 systemctl daemon-reload
 
 if [[ "$component" == agent ]]; then

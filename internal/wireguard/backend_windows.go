@@ -54,7 +54,7 @@ func (b *native) own(s *mgr.Service) error {
 	}
 	args, e := windows.DecomposeCommandLine(c.BinaryPathName)
 	if e != nil || len(args) != 3 || !strings.EqualFold(args[0], b.wireguard) || args[1] != "/tunnelservice" || !strings.EqualFold(args[2], b.path) {
-		return errors.New("existing WireGuard tunnel service does not belong to this VeyrNet state directory")
+		return errors.New("existing WireGuard tunnel service does not belong to this Veyrnet state directory")
 	}
 	return nil
 }
@@ -168,7 +168,7 @@ func (b *native) Stats(ctx context.Context) (map[string]Stats, error) { return s
 func checkRoutes(ctx context.Context, cidr string) error {
 	pool := netip.MustParsePrefix(cidr)
 	// route.exe is a fixed system executable. Parse its IPv4 route table, ignoring
-	// defaults and routes sourced from the current VeyrNet interface.
+	// defaults and routes sourced from the current Veyrnet interface.
 	root, e := windows.GetSystemDirectory()
 	if e != nil {
 		return e

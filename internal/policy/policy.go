@@ -16,6 +16,18 @@ type Policy struct {
 }
 
 func (p Policy) Compile() (map[string]map[string]bool, error) {
+	return p.compile("")
+}
+
+func (p Policy) Peers(subject string) (map[string]bool, error) {
+	if !api.ID(subject) {
+		return nil, api.ErrInput
+	}
+	compiled, err := p.compile(subject)
+	return compiled[subject], err
+}
+
+func (p Policy) compile(subject string) (map[string]map[string]bool, error) {
 	groups := make(map[string]map[string]bool)
 	if len(p.Groups) > 256 || len(p.Rules) > 1024 {
 		return nil, errors.New("policy exceeds group or rule limit")
@@ -34,6 +46,14 @@ func (p Policy) Compile() (map[string]map[string]bool, error) {
 		groups[name] = members
 	}
 	result := make(map[string]map[string]bool)
+	allow := func(from, to string) {
+		if from != to {
+			if result[from] == nil {
+				result[from] = make(map[string]bool)
+			}
+			result[from][to] = true
+		}
+	}
 	pairs := 0
 	for _, r := range p.Rules {
 		a, b := groups[r.Source], groups[r.Destination]
@@ -44,18 +64,23 @@ func (p Policy) Compile() (map[string]map[string]bool, error) {
 			return nil, errors.New("policy exceeds rule expansion limit")
 		}
 		pairs += len(a) * len(b)
+		if subject != "" {
+			if a[subject] {
+				for peer := range b {
+					allow(subject, peer)
+				}
+			}
+			if b[subject] {
+				for peer := range a {
+					allow(subject, peer)
+				}
+			}
+			continue
+		}
 		for x := range a {
 			for y := range b {
-				if x == y {
-					continue
-				}
-				if result[x] == nil {
-					result[x] = make(map[string]bool)
-				}
-				if result[y] == nil {
-					result[y] = make(map[string]bool)
-				}
-				result[x][y], result[y][x] = true, true
+				allow(x, y)
+				allow(y, x)
 			}
 		}
 	}

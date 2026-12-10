@@ -17,4 +17,4 @@ Go and module license texts are included under [licenses/](licenses/). The relea
 | golang.org/x/crypto, golang.org/x/net, golang.org/x/sys, golang.org/x/term, golang.org/x/time | BSD-3-Clause |
 | modernc.org/sqlite, modernc.org/libc, modernc.org/mathutil, modernc.org/memory | BSD-3-Clause |
 
-SQLite is public-domain software. WireGuard and operating-system utilities are separately installed. The VeyrNet packages contain no third-party drivers. [SQLite copyright](https://sqlite.org/copyright.html), [WireGuard source](https://www.wireguard.com/repositories/).
+SQLite is public-domain software. WireGuard and operating-system utilities are separately installed. The Veyrnet packages contain no third-party drivers. [SQLite copyright](https://sqlite.org/copyright.html), [WireGuard source](https://www.wireguard.com/repositories/).

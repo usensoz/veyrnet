@@ -28,7 +28,7 @@ func main() {
 }
 func mainRun() error {
 	if len(os.Args) == 2 && os.Args[1] == "version" {
-		fmt.Println("VeyrNet agent " + api.Version)
+		fmt.Println("Veyrnet agent " + api.Version)
 		return nil
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

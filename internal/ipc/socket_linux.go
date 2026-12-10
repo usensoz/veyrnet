@@ -14,7 +14,7 @@ import (
 func Listen(dir string) (net.Listener, func(), error) {
 	path := filepath.Join(dir, "agent.sock")
 	// Hold a per-state filesystem lock for the lifetime of the listener. Never
-	// unlink a socket belonging to another live VeyrNet instance.
+	// unlink a socket belonging to another live Veyrnet instance.
 	lock, e := os.OpenFile(filepath.Join(dir, "agent.lock"), os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW, 0600)
 	if e != nil {
 		return nil, nil, e

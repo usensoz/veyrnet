@@ -12,7 +12,7 @@ esac
 unitfile="/etc/systemd/system/$unit.service"
 [[ -f "$unitfile" && ! -L "$unitfile" ]] ||
   { echo "Could not identify an installed $unit unit." >&2; exit 1; }
-grep -qF "ExecStart=/usr/local/bin/$unit" "$unitfile" ||
+grep -qE "^ExecStart=/usr/local/bin/$unit( |$)" "$unitfile" ||
   { echo "The installed $unit unit uses a custom executable." >&2; exit 1; }
 systemctl disable --now "$unit"
 rm -- "$unitfile"

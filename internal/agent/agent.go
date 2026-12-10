@@ -486,7 +486,7 @@ func (a *Agent) doctor(ctx context.Context, probePeers bool) map[string]any {
 	if s.Interface == "" {
 		checks["udp_port"] = wireguard.CheckPort(a.port)
 	} else {
-		checks["udp_port"] = "assigned to active VeyrNet interface"
+		checks["udp_port"] = "assigned to active Veyrnet interface"
 	}
 	if state.Server != "" {
 		u, _ := serverURL(state.Server)

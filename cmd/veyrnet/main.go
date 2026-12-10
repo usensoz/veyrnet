@@ -74,7 +74,7 @@ func run(args []string) error {
 		if *jsonOutput {
 			fmt.Printf("{\"version\":%q}\n", api.Version)
 		} else {
-			fmt.Println("VeyrNet " + api.Version)
+			fmt.Println("Veyrnet " + api.Version)
 		}
 		return nil
 	}
@@ -187,7 +187,7 @@ func showStatus(s agent.Status, peersOnly bool) {
 			}
 			return v
 		}
-		fmt.Printf("VeyrNet %s\n\nController: %s\nAuthentication: %s\nNode: %s\nMesh IP: %s\nInterface: %s\n", api.Version, s.Controller, s.Authentication, value(s.Node), value(s.IP), value(s.Interface))
+		fmt.Printf("Veyrnet %s\n\nController: %s\nAuthentication: %s\nNode: %s\nMesh IP: %s\nInterface: %s\n", api.Version, s.Controller, s.Authentication, value(s.Node), value(s.IP), value(s.Interface))
 		if s.Issue != "" {
 			fmt.Println("Issue:", s.Issue)
 		}

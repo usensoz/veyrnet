@@ -255,8 +255,11 @@ if (( 10#$soak_seconds > 0 )); then
   soak_start=$SECONDS
   sample() {
     local process="$1" pid="$2"
-    ps -p "$pid" -o comm=,rss=,cputime= | awk -v name="$process" -v elapsed="$((SECONDS-soak_start))" \
-      '{printf "soak %ss %s rss_kib=%s cpu_time=%s\n", elapsed, name, $2, $3}'
+    local rss ticks
+    rss=$(ps -p "$pid" -o rss= | tr -d ' ')
+    ticks=$(awk '{print $14+$15}' "/proc/$pid/stat")
+    printf 'soak %ss %s pid=%s rss_kib=%s cpu_ticks=%s clock_ticks_per_second=%s\n' \
+      "$((SECONDS-soak_start))" "$process" "$pid" "$rss" "$ticks" "$(getconf CLK_TCK)"
   }
   sample controller "$controller_pid"
   sample agent-a "$a_pid"

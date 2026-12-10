@@ -121,6 +121,10 @@ jobs:
               (cd "$stage" && zip -qr "../../release/$base.zip" .)
             else
               tar -C "$stage" -czf "release/$base.tar.gz" .
+              tar -C "$stage" -czf "release/veyrnet-controller-$version-$target.tar.gz" \
+                veyrnetd veyrnetd.sbom.json systemd/veyrnetd.service README.md SECURITY.md LICENSE THIRD_PARTY_NOTICES.md docs licenses install-linux.sh remove-linux.sh
+              tar -C "$stage" -czf "release/veyrnet-relay-$version-$target.tar.gz" \
+                veyrnet-relay veyrnet-relay.sbom.json systemd/veyrnet-relay.service README.md SECURITY.md LICENSE THIRD_PARTY_NOTICES.md docs licenses install-linux.sh remove-linux.sh
             fi
           done
           git archive --format=tar.gz --prefix="veyrnet-$version/" --output="release/veyrnet-$version-source.tar.gz" HEAD
