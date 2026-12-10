@@ -14,13 +14,17 @@
 - Ubuntu AMD64 CI verified direct and relayed ICMP, UDP and TCP transfer, same-LAN ICE preference, fallback and direct recovery, traversal across two port-preserving NAT routers, relay fallback under endpoint-dependent UDP mappings, revocation and offline expiry. Ubuntu ARM64 passed direct and relay traffic. Windows Server 2022 and 2025 passed automated Go checks. [Alpha source CI](https://github.com/usensoz/veyrnet/actions/runs/48613095459)
 - A Windows 11 fixture launched the native desktop and identified the Connect, Disconnect, Copy mesh IP, Diagnostics, Settings and About controls by their Win32 button names. Desktop actions and Windows tunnel traffic still require an authorized two-peer test.
 - The original RC1, RC2, local alpha build and RC2 rollback opened the same Windows SQLite fixture and preserved its enrollment key record. An integration test exercises enrolled device ID, key, address and credential preservation on the legacy schema. [Release workflow](https://github.com/usensoz/veyrnet/actions/runs/48613646347)
+- The alpha prerelease is published. A fresh download of all five release assets matched the published SHA-256 manifest. [Alpha downloads](https://github.com/usensoz/veyrnet/releases/tag/v0.2.0-alpha.1)
 
 ## v0.2.0-rc.1 checkpoint
 
-- Stable remains gated on physical Windows packet exchange, GUI workflow tests, supported distributions and Windows releases, separate-internet NAT/relay tests, and verified full-path upgrades and rollback. The release candidate continues with native installer and service verification, policy lookup improvements, additional transport tests, and measurable soak runs.
+- Stable remains gated on physical Windows packet exchange, GUI workflow tests, supported distributions and Windows releases, separate-internet NAT and relay tests, and full enrolled-state upgrades and rollback. The next owner test is to install the verified RC on two isolated Windows peers, exercise enrollment and packet exchange, and record device identity and connectivity across the upgrade and rollback path. [Owner test procedure](docs/validation.md#isolated-owner-test-procedure)
 - Last local successful cross-build covered Windows AMD64, Linux AMD64 and Linux ARM64 on Go 1.27.5 and the optional desktop. Local Go tests, vet, module verification and the source vulnerability scan passed. Local race testing needs a C compiler. Linux GitHub Actions runs the race detector and source scan.
 - Benchmarks on Windows 11 build 26300, Go 1.27.5, Core i5-13420H measured 1.321 ms/op for creation of a key plus enrollment, 44.37 µs/op for a local synchronization without authorized peers, and 75.15 ns/op for routing a 1280-byte datagram through an in-process relay queue. [Measurement details](docs/validation.md)
-- Next use the release workflow to verify candidate packaging, then exercise the owner compatibility and upgrade matrix on verified artifacts before assigning a Stable label.
+- Tag `v0.2.0-rc.1` points to `0c392b1`. Windows 11 AMD64 build 26300.9974 with Go 1.27.5 passed formatting verification, vet, uncached Go and controller integration tests, and module verification. [Tagged release workflow](https://github.com/usensoz/veyrnet/actions/runs/48650597263)
+- Tagged CI passed Go checks on Windows Server 2022 and 2025, the race detector and dependency scan on Ubuntu 24.04 AMD64, and the isolated Linux namespace matrix on Ubuntu 24.04 AMD64 and ARM64. The Ubuntu AMD64 native systemd and Docker checks passed.
+- Windows Server 2025 installed the published RC1, RC2 and Alpha builds in sequence, then upgraded to this RC, reinstalled it, rolled back to Alpha, reinstalled the RC, and uninstalled. The installer job verified running service and local IPC after each setup and preservation of the tunnel ownership marker across upgrade and rollback.
+- GitHub published `v0.2.0-rc.1` as a prerelease. All nine package hashes matched `SHA256SUMS`, all 13 CycloneDX SBOMs were checked, the source archive matched the tag, and the packaged Windows installer matched the tested unsigned installer. GitHub asset digests matched the local package files and the public manifest downloaded successfully. Local copies are under `release/v0.2.0-rc.1/` and extracted binaries are under `dist/v0.2.0-rc.1/`. [RC downloads](https://github.com/usensoz/veyrnet/releases/tag/v0.2.0-rc.1)
 
 ## v0.1.0-rc.1 baseline
 
@@ -37,9 +41,9 @@ Veyrnet v0.1.0-rc.1 is a release candidate. The Linux AMD64 namespace test passe
 | 7. Tests and deployment | Added CI, systemd and Windows service recipes, Compose, proxy example, deployment and security documentation. Windows agent service installation was verified. The tagged candidate's Docker initialization failed the protected state directory check. |
 | 8. Build and release | Go formatter, vet, tests, module verification and Windows source vulnerability scan passed. Built all nine binaries and generated per-binary SBOMs and SHA-256 checksums under dist/. Release workflow prepares artifacts without publishing. |
 
-## Remaining verification
+## Baseline verification gaps
 
-- Linux ARM64 remains compile-tested. The Linux AMD64 namespace test passed on Ubuntu 24.04. [GitHub Actions run](https://github.com/usensoz/veyrnet/actions/runs/48600039691/job/149343365108)
-- Windows NT 10.0.26300 ran the controller and IPC smoke tests. Establish two authorized WireGuard peers on an isolated Windows test setup and exercise tunnel teardown before advertising Windows data-plane support. Windows Server runtime remains unverified.
+- The baseline validated Linux ARM64 by cross-compilation. The Linux AMD64 namespace test passed on Ubuntu 24.04. [GitHub Actions run](https://github.com/usensoz/veyrnet/actions/runs/48600039691/job/149343365108)
+- Windows NT 10.0.26300 ran the controller and IPC smoke tests. Native Windows packet exchange, tunnel teardown and Windows Server runtime were pending at this checkpoint.
 - `go test -race ./...` requires CGO. Enabling CGO reported that gcc was absent. A portable compiler execution command was blocked by the host execution policy. CI runs the race detector on Linux.
 - The controller and Windows tunnel worker rely on the documented operating-system trust and cleanup assumptions in SECURITY.md. No independent security audit has been performed.

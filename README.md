@@ -39,9 +39,9 @@ Each agent generates its WireGuard key locally. The controller sees public keys 
 | Platform | Build | Runtime evidence |
 | --- | --- | --- |
 | Windows AMD64 | Built | Tested HTTPS enrollment, local state, agent service startup, named-pipe IPC, and WireGuard tool detection on Windows NT 10.0.26300. Tunnel activation and transfer remain unverified. |
-| Windows Server AMD64 | Windows binary built | Modern Server runtime verification pending. Windows Server 2012 R2 predates the Windows minimum for current Go. [Go minimum requirements](https://go.dev/wiki/MinimumRequirements#windows) |
-| Linux AMD64 | Built | Real WireGuard traffic, revocation and offline teardown verified in isolated network namespaces on Ubuntu 24.04. |
-| Linux ARM64 | Built | Runtime verification pending. |
+| Windows Server AMD64 | Windows binary built | Go tests pass on Server 2022 and 2025. Installer, service and local IPC have been exercised on Server 2025. Native tunnel traffic remains unverified. Windows Server 2012 R2 predates the Windows minimum for current Go. [Go minimum requirements](https://go.dev/wiki/MinimumRequirements#windows) |
+| Linux AMD64 | Built | Ubuntu 24.04 CI verified native systemd installation and real WireGuard traffic, revocation, and offline teardown in isolated network namespaces. |
+| Linux ARM64 | Built | Ubuntu 24.04 ARM64 CI verified direct and relayed WireGuard traffic in isolated network namespaces. |
 
 ## Install
 
