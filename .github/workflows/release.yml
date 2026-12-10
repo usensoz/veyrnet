@@ -1,0 +1,59 @@
+name: Release candidate
+on:
+  push:
+    tags: ['v*.*.*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    uses: ./.github/workflows/ci.yml
+  package:
+    needs: verify
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
+        with:
+          go-version-file: go.mod
+      - run: go install github.com/CycloneDX/cyclonedx-gomod/cmd/cyclonedx-gomod@v1.12.0
+      - run: bash scripts/build.sh
+      - name: Package binaries and SBOMs
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(sed -n 's/^const Version = "\(.*\)"/\1/p' internal/api/api.go)
+          [[ "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+([.-][0-9A-Za-z]+)*)?$ ]]
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then test "$version" = "$GITHUB_REF_NAME"; fi
+          mkdir -p release
+          for target in linux-amd64 linux-arm64 windows-amd64; do
+            base="veyrnet-$version-$target"
+            stage="dist/$target"
+            cp -R LICENSE THIRD_PARTY_NOTICES.md README.md SECURITY.md docs licenses "$stage/"
+            if [[ "$target" == windows-* ]]; then
+              cp scripts/*-agent.ps1 "$stage/"
+            else
+              cp -R deployments/systemd "$stage/"
+            fi
+            for binary in veyrnet veyrnet-agent veyrnetd; do
+              executable="$stage/$binary"
+              if [[ "$target" == windows-* ]]; then executable+=".exe"; fi
+              cyclonedx-gomod bin -std -version "$version" -json -output "$stage/$binary.sbom.json" "$executable"
+            done
+            if [[ "$target" == windows-* ]]; then
+              (cd "$stage" && zip -qr "../../release/$base.zip" .)
+            else
+              tar -C "$stage" -czf "release/$base.tar.gz" .
+            fi
+          done
+          git archive --format=tar.gz --prefix="veyrnet-$version/" --output="release/veyrnet-$version-source.tar.gz" HEAD
+          (cd release && sha256sum -- *.tar.gz *.zip > SHA256SUMS)
+      - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f
+        with:
+          name: veyrnet-release-candidate
+          path: release/
+          if-no-files-found: error

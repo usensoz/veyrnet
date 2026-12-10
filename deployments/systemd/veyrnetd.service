@@ -1,0 +1,23 @@
+[Unit]
+Description=VeyrNet HTTPS controller
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=veyrnetd
+Group=veyrnetd
+StateDirectory=veyrnetd
+StateDirectoryMode=0700
+UMask=0077
+Environment=VEYRNET_STATE_DIR=/var/lib/veyrnetd
+Environment=VEYRNET_TLS_CERT=/etc/veyrnet/tls/fullchain.pem
+Environment=VEYRNET_TLS_KEY=/etc/veyrnet/tls/privkey.pem
+ExecStart=/usr/local/bin/veyrnetd serve
+Restart=on-failure
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+
+[Install]
+WantedBy=multi-user.target

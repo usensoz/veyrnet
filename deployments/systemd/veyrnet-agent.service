@@ -1,0 +1,23 @@
+[Unit]
+Description=VeyrNet WireGuard agent
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+StateDirectory=veyrnet/agent
+StateDirectoryMode=0700
+EnvironmentFile=-/etc/veyrnet/agent.env
+ExecStart=/usr/local/bin/veyrnet-agent
+Restart=on-failure
+RestartSec=2
+KillMode=mixed
+TimeoutStopSec=20
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

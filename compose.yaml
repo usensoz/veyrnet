@@ -1,0 +1,17 @@
+services:
+  controller:
+    build: .
+    read_only: true
+    restart: unless-stopped
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    ports:
+      - "8443:8443/tcp"
+    environment:
+      VEYRNET_TLS_CERT: /tls/fullchain.pem
+      VEYRNET_TLS_KEY: /tls/privkey.pem
+    volumes:
+      - controller-state:/state
+      - ./tls:/tls:ro
+volumes:
+  controller-state:

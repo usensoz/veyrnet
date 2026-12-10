@@ -1,0 +1,409 @@
+package agent
+
+import (
+	"bytes"
+	"context"
+	"crypto/x509"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/usensoz/veyrnet/internal/api"
+	"github.com/usensoz/veyrnet/internal/config"
+	"github.com/usensoz/veyrnet/internal/ipc"
+	"github.com/usensoz/veyrnet/internal/wireguard"
+)
+
+type Tunnel interface {
+	Apply(wireguard.Settings, time.Time) error
+	Down() error
+	Stats() (map[string]wireguard.Stats, error)
+	Check() map[string]string
+}
+type state struct {
+	Server   string
+	Name     string
+	Endpoint string
+	Private  string
+	Public   string
+	Identity api.Identity
+	Enabled  bool
+}
+type Agent struct {
+	mu                      sync.Mutex
+	path                    string
+	client                  *http.Client
+	tunnel                  Tunnel
+	port, keepalive         int
+	s                       state
+	n                       api.Network
+	deadline, timeNext      time.Time
+	controller, auth, issue string
+	probes                  map[string]probeResult
+}
+type probeResult struct {
+	State string    `json:"state"`
+	At    time.Time `json:"at"`
+}
+type Peer struct {
+	api.Device
+	wireguard.Stats
+	Authorized   bool       `json:"authorized"`
+	Reachability string     `json:"reachability"`
+	ProbeAt      *time.Time `json:"probe_at,omitempty"`
+}
+type Status struct {
+	Controller     string     `json:"controller"`
+	Authentication string     `json:"authentication"`
+	Node           string     `json:"node,omitempty"`
+	IP             string     `json:"ip,omitempty"`
+	Interface      string     `json:"interface,omitempty"`
+	Issue          string     `json:"issue,omitempty"`
+	LeaseUntil     *time.Time `json:"lease_until,omitempty"`
+	Peers          []Peer     `json:"peers"`
+}
+
+func New(dir string, c *http.Client, t Tunnel, port, keepalive int) (*Agent, error) {
+	a := &Agent{path: filepath.Join(dir, "identity.json"), client: c, tunnel: t, port: port, keepalive: keepalive, controller: "unchecked", auth: "unenrolled", probes: make(map[string]probeResult)}
+	if _, e := os.Lstat(a.path); errors.Is(e, os.ErrNotExist) {
+		return a, nil
+	} else if e != nil {
+		return nil, e
+	}
+	if e := config.CheckPrivate(a.path, false); e != nil {
+		return nil, e
+	}
+	data, e := os.ReadFile(a.path)
+	if e != nil {
+		return nil, e
+	}
+	if e = api.Decode(bytes.NewReader(data), &a.s); e != nil {
+		return nil, e
+	}
+	if _, e = serverURL(a.s.Server); e != nil {
+		return nil, e
+	}
+	if !api.ValidSecret(a.s.Identity.Credential) || !api.ID(a.s.Identity.ID) || !api.ValidKey(a.s.Public) || !canonicalPrivate(a.s.Private, a.s.Public) || !api.Label(a.s.Name) || !api.Endpoint(a.s.Endpoint) {
+		return nil, errors.New("invalid protected agent identity")
+	}
+	a.auth = "stored"
+	return a, nil
+}
+func (a *Agent) persist(s state) error {
+	data, e := json.Marshal(s)
+	if e != nil {
+		return e
+	}
+	if e = config.Atomic(a.path, data); e != nil {
+		return e
+	}
+	a.s = s
+	return nil
+}
+func (a *Agent) drop() error {
+	a.n = api.Network{}
+	a.deadline = time.Time{}
+	a.probes = make(map[string]probeResult)
+	return a.tunnel.Down()
+}
+func (a *Agent) Run(ctx context.Context) {
+	tick := time.NewTicker(time.Second)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+			a.mu.Lock()
+			if a.s.Enabled && time.Now().After(a.timeNext) {
+				previous := a.issue
+				if e := a.sync(ctx); e != nil && previous != a.issue {
+					slog.Warn("network reconciliation failed", "reason", e.Error())
+				}
+			}
+			a.mu.Unlock()
+		}
+	}
+}
+func (a *Agent) sync(ctx context.Context) error {
+	start := time.Now()
+	a.timeNext = start.Add(2 * time.Second)
+	var n api.Network
+	e := request(ctx, a.client, a.s.Server, "/v1/sync", a.s.Identity.Credential, api.Heartbeat{Endpoint: a.s.Endpoint}, &n)
+	switch {
+	case errors.Is(e, api.ErrDenied):
+		a.controller, a.auth = "connected", "rejected"
+		a.issue = "controller rejected device credentials"
+		return errors.Join(api.ErrDenied, a.drop())
+	case e != nil:
+		a.controller = "unavailable"
+		a.issue = "controller synchronization failed; check DNS, HTTPS and controller health"
+		return errors.New(a.issue)
+	}
+	a.controller, a.auth = "connected", "authenticated"
+	if e = wireguard.Validate(n, a.s.Identity, a.s.Public); e != nil {
+		a.issue = e.Error()
+		return errors.Join(e, a.drop())
+	}
+	deadline := start.Add(time.Duration(n.LeaseSeconds) * time.Second)
+	if !time.Now().Before(deadline) {
+		a.issue = "controller authorization expired during synchronization"
+		return errors.Join(errors.New(a.issue), a.drop())
+	}
+	c := wireguard.Settings{IP: n.Self.IP, CIDR: n.CIDR, Private: a.s.Private, Port: a.port, Keepalive: a.keepalive, Peers: n.Peers}
+	if e = a.tunnel.Apply(c, deadline); e != nil {
+		a.issue = e.Error()
+		return errors.Join(e, a.drop())
+	}
+	for id := range a.probes {
+		unchanged := false
+		for _, p := range n.Peers {
+			if p.ID != id {
+				continue
+			}
+			for _, old := range a.n.Peers {
+				if old.ID == id && old.IP == p.IP && old.PublicKey == p.PublicKey {
+					unchanged = true
+					break
+				}
+			}
+			break
+		}
+		if !unchanged {
+			delete(a.probes, id)
+		}
+	}
+	a.n, a.deadline, a.issue = n, deadline, ""
+	return nil
+}
+func (a *Agent) up(ctx context.Context, r ipc.Request) error {
+	s := a.s
+	if r.Server != "" {
+		u, e := serverURL(r.Server)
+		if e != nil {
+			return e
+		}
+		if s.Server != "" && s.Server != u.String() {
+			return errors.New("logout before changing controllers")
+		}
+		s.Server = u.String()
+	}
+	if s.Server == "" {
+		return errors.New("provide --server https://HOST with an enrollment key")
+	}
+	if !api.Endpoint(r.Endpoint) {
+		return api.ErrInput
+	}
+	if r.SetEndpoint || r.Endpoint != "" {
+		s.Endpoint = r.Endpoint
+	}
+	if s.Identity.ID == "" {
+		if r.Token == "" {
+			return errors.New("enrollment key required")
+		}
+		if !api.ValidSecret(r.Token) || !api.Label(r.Name) {
+			return api.ErrInput
+		}
+		var e error
+		s.Private, s.Public, e = api.NewKey()
+		if e != nil {
+			return e
+		}
+		s.Name = r.Name
+		e = request(ctx, a.client, s.Server, "/v1/enroll", "", api.Enrollment{Token: r.Token, Name: s.Name, PublicKey: s.Public, Endpoint: s.Endpoint}, &s.Identity)
+		if e != nil {
+			return errors.Join(errors.New("enrollment failed"), e)
+		}
+		if !api.ID(s.Identity.ID) || !api.ValidSecret(s.Identity.Credential) {
+			return errors.New("invalid controller identity response")
+		}
+	}
+	s.Enabled = true
+	if e := a.persist(s); e != nil {
+		return e
+	}
+	return a.sync(ctx)
+}
+func (a *Agent) status() Status {
+	s := Status{Controller: a.controller, Authentication: a.auth, Node: a.s.Name, Issue: a.issue, Peers: []Peer{}}
+	if !a.s.Enabled {
+		return s
+	}
+	if !time.Now().Before(a.deadline) {
+		if !a.deadline.IsZero() {
+			s.Issue = "controller authorization expired"
+		}
+		return s
+	}
+	t := a.deadline
+	s.LeaseUntil = &t
+	stats, e := a.tunnel.Stats()
+	if e != nil {
+		s.Issue = "unable to read WireGuard interface state"
+	} else {
+		s.IP, s.Interface = a.n.Self.IP, wireguard.Name
+	}
+	for _, p := range a.n.Peers {
+		peer := Peer{Device: p, Stats: stats[p.PublicKey], Authorized: true, Reachability: "unchecked"}
+		if probe, ok := a.probes[p.ID]; ok {
+			peer.Reachability, peer.ProbeAt = probe.State, &probe.At
+		}
+		s.Peers = append(s.Peers, peer)
+	}
+	return s
+}
+func (a *Agent) Handle(ctx context.Context, r ipc.Request) (any, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	switch r.Action {
+	case "up":
+		e := a.up(ctx, r)
+		if e != nil {
+			return nil, e
+		}
+		return a.status(), nil
+	case "down", "logout":
+		s := a.s
+		s.Enabled = false
+		if s.Identity.ID != "" {
+			if e := a.persist(s); e != nil {
+				return nil, e
+			}
+		}
+		if e := a.drop(); e != nil {
+			return nil, e
+		}
+		if r.Action == "logout" {
+			if e := os.Remove(a.path); e != nil && !errors.Is(e, os.ErrNotExist) {
+				return nil, e
+			}
+			a.s = state{}
+			a.auth = "unenrolled"
+		} else if a.s.Identity.ID != "" {
+			a.auth = "stored"
+		}
+		a.controller, a.issue = "unchecked", ""
+		return a.status(), nil
+	case "status", "peers", "ip":
+		return a.status(), nil
+	case "ping":
+		if !time.Now().Before(a.deadline) {
+			return nil, errors.New("no active peer authorization")
+		}
+		p, e := a.findPeer(r.Peer)
+		if e != nil {
+			return nil, e
+		}
+		probe := probeResult{At: time.Now(), State: "unreachable"}
+		if ping(ctx, p.IP) {
+			probe.State = "reachable"
+		}
+		a.probes[p.ID] = probe
+		if probe.State != "reachable" {
+			return nil, errors.New("no ICMP echo reply; check peer reachability and firewall rules")
+		}
+		return map[string]any{"peer": p.ID, "ip": p.IP, "probe": probe}, nil
+	case "doctor":
+		return a.doctor(ctx), nil
+	default:
+		return nil, api.ErrInput
+	}
+}
+func (a *Agent) findPeer(target string) (api.Device, error) {
+	var found api.Device
+	for _, p := range a.n.Peers {
+		if target != p.ID && target != p.Name && target != p.IP {
+			continue
+		}
+		if found.ID != "" {
+			return api.Device{}, errors.New("ambiguous peer name; use the device ID or IP")
+		}
+		found = p
+	}
+	if found.ID == "" {
+		return found, errors.New("peer is not authorized or could not be found")
+	}
+	return found, nil
+}
+func (a *Agent) doctor(ctx context.Context) map[string]any {
+	s := a.status()
+	checks := map[string]any{"status": s, "platform": platform(), "privileged": config.Privileged(), "permission_check": "agent state directory verified at startup", "network": a.tunnel.Check()}
+	if e := config.CheckPrivate(filepath.Dir(a.path), true); e != nil {
+		checks["permission_check"] = "state directory protection check failed"
+	} else if a.s.Identity.ID != "" {
+		if e := config.CheckPrivate(a.path, false); e != nil {
+			checks["permission_check"] = "identity file protection check failed"
+		} else {
+			checks["permission_check"] = "state directory and identity file access verified"
+		}
+	}
+	if s.Interface == "" {
+		checks["udp_port"] = wireguard.CheckPort(a.port)
+	} else {
+		checks["udp_port"] = "assigned to active VeyrNet interface"
+	}
+	if a.s.Server != "" {
+		u, _ := serverURL(a.s.Server)
+		dns, cancel := context.WithTimeout(ctx, 2*time.Second)
+		_, e := net.DefaultResolver.LookupHost(dns, u.Hostname())
+		cancel()
+		checks["dns"] = "resolved"
+		if e != nil {
+			checks["dns"] = "resolution failed; check configured hostname and resolver"
+		}
+		var result map[string]string
+		e = request(ctx, a.client, a.s.Server, "/healthz", "", nil, &result)
+		checks["https"] = "controller reached and TLS certificate verified"
+		if e != nil {
+			var unknown x509.UnknownAuthorityError
+			var hostname x509.HostnameError
+			var invalid x509.CertificateInvalidError
+			switch {
+			case errors.As(e, &unknown):
+				checks["https"] = "certificate issuer is untrusted; install the issuing CA or configure the agent CA file"
+			case errors.As(e, &hostname):
+				checks["https"] = "certificate name mismatch; use a hostname or IP listed in the certificate"
+			case errors.As(e, &invalid):
+				checks["https"] = "certificate validation failed; check expiration, system clock and certificate usage"
+			default:
+				checks["https"] = "HTTPS health check failed; verify controller health and TCP reachability"
+			}
+		}
+	}
+	checks["routing"] = "checked against existing routes during activation"
+	if strings.Contains(a.issue, "overlaps") {
+		checks["routing"] = a.issue
+	}
+	limit := len(s.Peers)
+	if limit > 3 {
+		limit = 3
+	}
+	for _, p := range s.Peers[:limit] {
+		probe := probeResult{State: "unreachable", At: time.Now()}
+		if ping(ctx, p.IP) {
+			probe.State = "reachable"
+		}
+		a.probes[p.ID] = probe
+		if probe.State == "unreachable" {
+			checks["connectivity_hint"] = "ICMP received no reply; filtering, a disconnected peer, or an unreachable UDP endpoint are possible"
+		}
+	}
+	checks["probed_peers"] = limit
+	checks["status"] = a.status()
+	return checks
+}
+func platform() string { return fmt.Sprintf("%s/%s", runtime.GOOS, runtime.GOARCH) }
+
+func (a *Agent) Stop() {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+}
