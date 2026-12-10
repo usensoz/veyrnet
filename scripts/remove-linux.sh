@@ -2,10 +2,11 @@
 set -euo pipefail
 
 [[ $EUID == 0 ]] || { echo 'Run this uninstaller as root.' >&2; exit 1; }
-case "${1:?usage: remove-linux.sh agent|controller}" in
+case "${1:?usage: remove-linux.sh agent|controller|relay}" in
   agent) unit=veyrnet-agent; binaries=(veyrnet veyrnet-agent) ;;
   controller) unit=veyrnetd; binaries=(veyrnetd) ;;
-  *) echo 'Select agent or controller.' >&2; exit 1 ;;
+  relay) unit=veyrnet-relay; binaries=(veyrnet-relay) ;;
+  *) echo 'Select agent, controller, or relay.' >&2; exit 1 ;;
 esac
 
 unitfile="/etc/systemd/system/$unit.service"

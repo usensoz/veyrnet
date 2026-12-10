@@ -141,7 +141,9 @@ func mainRun() error {
 		}
 		runCtx, stop := context.WithCancel(ctx)
 		done := make(chan struct{})
+		exited := make(chan struct{})
 		go func() {
+			defer close(exited)
 			select {
 			case <-worker.Done():
 				stop()
@@ -149,7 +151,18 @@ func mainRun() error {
 			}
 		}()
 		go func() { defer close(done); a.Run(runCtx) }()
-		defer func() { stop(); <-done }()
+		defer func() {
+			stop()
+			<-done
+			<-exited
+			select {
+			case <-worker.Done():
+				if ctx.Err() == nil && err == nil {
+					err = errors.New("tunnel worker exited unexpectedly")
+				}
+			default:
+			}
+		}()
 		ready()
 		return ipc.Serve(l, runCtx, a.Handle)
 	})

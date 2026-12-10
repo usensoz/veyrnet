@@ -2,8 +2,8 @@
 set -euo pipefail
 
 [[ $EUID == 0 ]] || { echo 'Run this installer as root.' >&2; exit 1; }
-source_dir=${1:?usage: install-linux.sh PACKAGE_DIRECTORY agent|controller}
-component=${2:?usage: install-linux.sh PACKAGE_DIRECTORY agent|controller}
+source_dir=${1:?usage: install-linux.sh PACKAGE_DIRECTORY agent|controller|relay}
+component=${2:?usage: install-linux.sh PACKAGE_DIRECTORY agent|controller|relay}
 case "$component" in
   agent)
     unit=veyrnet-agent
@@ -16,7 +16,8 @@ case "$component" in
     unit=veyrnetd
     binaries=(veyrnetd)
     ;;
-  *) echo 'Select agent or controller.' >&2; exit 1 ;;
+  relay) unit=veyrnet-relay; binaries=(veyrnet-relay) ;;
+  *) echo 'Select agent, controller, or relay.' >&2; exit 1 ;;
 esac
 
 command -v systemctl >/dev/null
@@ -35,6 +36,12 @@ if [[ "$component" == controller ]]; then
   fi
   install -d -m 0700 -o veyrnetd -g veyrnetd /var/lib/veyrnetd
 fi
+if [[ "$component" == relay ]]; then
+  if ! getent group veyrnet-relay >/dev/null; then groupadd --system veyrnet-relay; fi
+  if ! id -u veyrnet-relay >/dev/null 2>&1; then
+    useradd --system --gid veyrnet-relay --no-create-home --shell /usr/sbin/nologin veyrnet-relay
+  fi
+fi
 
 for binary in "${binaries[@]}"; do
   stage=$(mktemp "/usr/local/bin/.$binary.XXXXXXXX")
@@ -52,5 +59,5 @@ if [[ "$component" == agent ]]; then
 elif systemctl is-active --quiet "$unit"; then
   systemctl restart "$unit"
 else
-  echo 'Initialize the controller and configure TLS before running systemctl enable --now veyrnetd.'
+  echo "Configure TLS and credentials before running systemctl enable --now $unit."
 fi

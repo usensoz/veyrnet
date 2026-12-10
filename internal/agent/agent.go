@@ -369,6 +369,12 @@ func (a *Agent) status() Status {
 	return s
 }
 func (a *Agent) Handle(ctx context.Context, r ipc.Request) (any, error) {
+	switch r.Action {
+	case "ping":
+		return a.pingPeer(ctx, r.Peer)
+	case "doctor", "netcheck":
+		return a.doctor(ctx, r.Action == "doctor"), nil
+	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	switch r.Action {
@@ -412,30 +418,40 @@ func (a *Agent) Handle(ctx context.Context, r ipc.Request) (any, error) {
 			}
 		}
 		return map[string]any{"interface": status.Interface, "configured_routes": peers}, nil
-	case "ping":
-		if !time.Now().Before(a.deadline) {
-			return nil, errors.New("no active peer authorization")
-		}
-		p, e := a.findPeer(r.Peer)
-		if e != nil {
-			return nil, e
-		}
-		probe := probeResult{At: time.Now(), State: "unreachable"}
-		if ping(ctx, p.IP) {
-			probe.State = "reachable"
-		}
-		a.probes[p.ID] = probe
-		if probe.State != "reachable" {
-			return nil, errors.New("no ICMP echo reply; check peer reachability and firewall rules")
-		}
-		return map[string]any{"peer": p.ID, "ip": p.IP, "probe": probe}, nil
-	case "doctor":
-		return a.doctor(ctx, true), nil
-	case "netcheck":
-		return a.doctor(ctx, false), nil
 	default:
 		return nil, api.ErrInput
 	}
+}
+
+func (a *Agent) pingPeer(ctx context.Context, target string) (any, error) {
+	a.mu.Lock()
+	deadline := a.deadline
+	peer, err := a.findPeer(target)
+	source := a.n.Self.IP
+	a.mu.Unlock()
+	if !time.Now().Before(deadline) {
+		return nil, errors.New("no active peer authorization")
+	}
+	if err != nil {
+		return nil, err
+	}
+	probeCtx, cancel := context.WithDeadline(ctx, deadline)
+	defer cancel()
+	result := probeResult{At: time.Now(), State: "unreachable"}
+	if ping(probeCtx, source, peer.IP) {
+		result.State = "reachable"
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	current, err := a.findPeer(peer.ID)
+	if err != nil || !time.Now().Before(a.deadline) || current.PublicKey != peer.PublicKey || current.IP != peer.IP {
+		return nil, errors.New("peer authorization changed during the probe")
+	}
+	a.probes[peer.ID] = result
+	if result.State != "reachable" {
+		return nil, errors.New("no ICMP echo reply; check peer reachability and firewall rules")
+	}
+	return map[string]any{"peer": peer.ID, "ip": peer.IP, "probe": result}, nil
 }
 func (a *Agent) findPeer(target string) (api.Device, error) {
 	var found api.Device
@@ -454,11 +470,14 @@ func (a *Agent) findPeer(target string) (api.Device, error) {
 	return found, nil
 }
 func (a *Agent) doctor(ctx context.Context, probePeers bool) map[string]any {
+	a.mu.Lock()
 	s := a.status()
 	checks := map[string]any{"status": s, "platform": platform(), "privileged": config.Privileged(), "permission_check": "agent state directory verified at startup", "network": a.tunnel.Check()}
+	state, issue := a.s, a.issue
+	a.mu.Unlock()
 	if e := config.CheckPrivate(filepath.Dir(a.path), true); e != nil {
 		checks["permission_check"] = "state directory protection check failed"
-	} else if a.s.Identity.ID != "" {
+	} else if state.Identity.ID != "" {
 		if e := config.CheckPrivate(a.path, false); e != nil {
 			checks["permission_check"] = "identity file protection check failed"
 		} else {
@@ -470,8 +489,8 @@ func (a *Agent) doctor(ctx context.Context, probePeers bool) map[string]any {
 	} else {
 		checks["udp_port"] = "assigned to active VeyrNet interface"
 	}
-	if a.s.Server != "" {
-		u, _ := serverURL(a.s.Server)
+	if state.Server != "" {
+		u, _ := serverURL(state.Server)
 		dns, cancel := context.WithTimeout(ctx, 2*time.Second)
 		_, e := net.DefaultResolver.LookupHost(dns, u.Hostname())
 		cancel()
@@ -480,7 +499,7 @@ func (a *Agent) doctor(ctx context.Context, probePeers bool) map[string]any {
 			checks["dns"] = "resolution failed; check configured hostname and resolver"
 		}
 		var result map[string]string
-		e = request(ctx, a.client, a.s.Server, "/healthz", "", nil, &result)
+		e = request(ctx, a.client, state.Server, "/healthz", "", nil, &result)
 		checks["https"] = "controller reached and TLS certificate verified"
 		if e != nil {
 			var unknown x509.UnknownAuthorityError
@@ -499,8 +518,8 @@ func (a *Agent) doctor(ctx context.Context, probePeers bool) map[string]any {
 		}
 	}
 	checks["routing"] = "route conflict checks run during activation"
-	if strings.Contains(a.issue, "overlaps") {
-		checks["routing"] = a.issue
+	if strings.Contains(issue, "overlaps") {
+		checks["routing"] = issue
 	}
 	limit := len(s.Peers)
 	if !probePeers {
@@ -510,17 +529,14 @@ func (a *Agent) doctor(ctx context.Context, probePeers bool) map[string]any {
 		limit = 3
 	}
 	for _, p := range s.Peers[:limit] {
-		probe := probeResult{State: "unreachable", At: time.Now()}
-		if ping(ctx, p.IP) {
-			probe.State = "reachable"
-		}
-		a.probes[p.ID] = probe
-		if probe.State == "unreachable" {
+		if _, err := a.pingPeer(ctx, p.ID); err != nil {
 			checks["connectivity_hint"] = "ICMP received no reply; filtering, a disconnected peer, or an unreachable UDP endpoint are possible"
 		}
 	}
 	checks["probed_peers"] = limit
+	a.mu.Lock()
 	checks["status"] = a.status()
+	a.mu.Unlock()
 	return checks
 }
 func platform() string { return fmt.Sprintf("%s/%s", runtime.GOOS, runtime.GOARCH) }

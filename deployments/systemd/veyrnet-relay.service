@@ -1,0 +1,20 @@
+[Unit]
+Description=Veyrnet encrypted WireGuard relay
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=veyrnet-relay
+Group=veyrnet-relay
+Environment=VEYRNET_RELAY_LISTEN=:9443
+EnvironmentFile=/etc/veyrnet/relay.env
+ExecStart=/usr/local/bin/veyrnet-relay serve
+Restart=on-failure
+RestartSec=2
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+
+[Install]
+WantedBy=multi-user.target

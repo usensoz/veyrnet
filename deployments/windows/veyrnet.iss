@@ -122,6 +122,10 @@ begin
       'create VeyrNetAgent binPath= "\"' + ExpandConstant('{app}\veyrnet-agent.exe') +
       '\"" start= auto DisplayName= "Veyrnet Agent"') then
       RaiseException('Could not register the Veyrnet agent service.');
+  if not RunCommand('{sys}\sc.exe', 'failure VeyrNetAgent reset= 86400 actions= restart/5000/restart/15000') then
+    RaiseException('Could not configure Veyrnet service recovery.');
+  if not RunCommand('{sys}\sc.exe', 'failureflag VeyrNetAgent 1') then
+    RaiseException('Could not configure Veyrnet failure recovery behavior.');
   if not RunCommand('{sys}\WindowsPowerShell\v1.0\powershell.exe',
     '-NoProfile -NonInteractive -Command "Start-Service VeyrNetAgent -ErrorAction Stop"') then
     RaiseException('Could not start the Veyrnet agent. Inspect the installation log and Windows service events.');

@@ -1,0 +1,21 @@
+services:
+  controller:
+    environment:
+      VEYRNET_RELAY_ADDRESS: "${VEYRNET_RELAY_ADDRESS:?set the relay public host and port}"
+      VEYRNET_RELAY_KEY: /state/controller-relay.seed
+  relay:
+    build: .
+    entrypoint: ["/veyrnet-relay"]
+    command: ["serve", "--listen", ":9443"]
+    read_only: true
+    restart: unless-stopped
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    ports:
+      - "443:9443/tcp"
+    environment:
+      VEYRNET_TLS_CERT: /tls/fullchain.pem
+      VEYRNET_TLS_KEY: /tls/privkey.pem
+      VEYRNET_RELAY_VERIFY_KEY: "${VEYRNET_RELAY_VERIFY_KEY:?set the controller verification key}"
+    volumes:
+      - ./relay-tls:/tls:ro

@@ -5,6 +5,8 @@ for tool in ip wg ping curl jq openssl python3; do command -v "$tool" >/dev/null
 bin=$(realpath "${1:-dist/linux-amd64}")
 mode=${2:-direct}
 [[ $mode == direct || $mode == relay || $mode == ice || $mode == nat ]]
+soak_seconds=${VEYRNET_SOAK_SECONDS:-0}
+[[ $soak_seconds =~ ^[0-9]{1,5}$ ]] && (( 10#$soak_seconds <= 86400 ))
 tmp=$(mktemp -d /tmp/veyrnet-e2e.XXXXXX)
 ctl="veyr-c-$$"
 a="veyr-a-$$"
@@ -16,6 +18,10 @@ cleanup() {
   trap - EXIT
   if (( status != 0 )); then
     for ns in "$a" "$b"; do ip netns exec "$ns" wg show veyrnet0 2>/dev/null || true; done
+    if [[ $mode == nat ]]; then
+      for ns in "${routers[@]}"; do ip netns exec "$ns" iptables -nvL FORWARD || true; done
+      for capture in "$tmp"/udp-headers-*.txt; do tail -n 100 "$capture" 2>/dev/null || true; done
+    fi
     cat "$tmp"/*.log 2>/dev/null || true
   fi
   for pid in "${pids[@]}"; do kill "$pid" 2>/dev/null || true; done
@@ -58,6 +64,12 @@ for pair in "$a:2" "$b:3"; do
     ip netns exec "$outer" iptables -t nat -A POSTROUTING -o eth0 -j MASQUERADE
   fi
 done
+if [[ $mode == nat ]] && command -v tcpdump >/dev/null; then
+  for router in "${routers[@]}"; do
+    ip netns exec "$router" tcpdump -l -nqi any udp >"$tmp/udp-headers-$router.txt" 2>/dev/null &
+    pids+=("$!")
+  done
+fi
 openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 1 \
   -subj /CN=veyrnet-test -addext subjectAltName=IP:192.0.2.1 \
   -keyout "$tmp/key" -out "$tmp/cert" >"$tmp/tls.log" 2>&1
@@ -71,6 +83,14 @@ cli() {
 ctl_cmd init --state "$tmp/controller" >/dev/null
 relay_args=()
 agent_args=()
+stop_pid() {
+  local stopped=$1 i
+  kill "$stopped"
+  wait "$stopped"
+  for i in "${!pids[@]}"; do
+    if [[ ${pids[$i]} == "$stopped" ]]; then unset 'pids[i]'; break; fi
+  done
+}
 start_relay() {
   ip netns exec "$ctl" "$bin/veyrnet-relay" serve \
     --listen 192.0.2.1:9443 --health-listen 127.0.0.1:9081 \
@@ -90,25 +110,37 @@ if [[ $mode != direct ]]; then
   fi
   start_relay
 fi
-ip netns exec "$ctl" "$bin/veyrnetd" serve --state "$tmp/controller" \
-  --listen 192.0.2.1:8443 --tls-cert "$tmp/cert" --tls-key "$tmp/key" --lease 10 "${relay_args[@]}" >"$tmp/controller.log" 2>&1 &
-controller_pid=$!
-pids+=("$controller_pid")
-for i in {1..100}; do
-  if ip netns exec "$a" curl -fsS --cacert "$tmp/cert" https://192.0.2.1:8443/readyz >/dev/null 2>&1; then break; fi
-  sleep .1
-done
-ip netns exec "$a" curl -fsS --cacert "$tmp/cert" https://192.0.2.1:8443/readyz >/dev/null
+start_controller() {
+  local i
+  ip netns exec "$ctl" "$bin/veyrnetd" serve --state "$tmp/controller" \
+    --listen 192.0.2.1:8443 --tls-cert "$tmp/cert" --tls-key "$tmp/key" --lease 10 "${relay_args[@]}" >>"$tmp/controller.log" 2>&1 &
+  controller_pid=$!
+  pids+=("$controller_pid")
+  for i in {1..100}; do
+    if ip netns exec "$a" curl -fsS --cacert "$tmp/cert" https://192.0.2.1:8443/readyz >/dev/null 2>&1; then return; fi
+    sleep .1
+  done
+  echo 'Controller readiness failed' >&2
+  return 1
+}
+start_agent() {
+  local target=$1 i
+  ip netns exec "$target" "$bin/veyrnet-agent" --state "$tmp/$target" --ca "$tmp/cert" "${agent_args[@]}" >>"$tmp/$target.log" 2>&1 &
+  agent_pid=$!
+  pids+=("$agent_pid")
+  for i in {1..100}; do
+    if cli "$target" status --json >/dev/null 2>&1; then return; fi
+    sleep .1
+  done
+  echo 'Agent readiness failed' >&2
+  return 1
+}
+start_controller
 for pair in "$a:2" "$b:3"; do
   ns=${pair%:*}
   host=${pair#*:}
-  ip netns exec "$ns" "$bin/veyrnet-agent" --state "$tmp/$ns" --ca "$tmp/cert" "${agent_args[@]}" >"$tmp/$ns.log" 2>&1 &
-  pids+=("$!")
-  for i in {1..100}; do
-    if cli "$ns" status --json >/dev/null 2>&1; then break; fi
-    sleep .1
-  done
-  cli "$ns" status --json >/dev/null
+  start_agent "$ns"
+  if [[ $ns == "$a" ]]; then a_pid=$agent_pid; else b_pid=$agent_pid; fi
   (umask 077; ctl_cmd auth-key create --state "$tmp/controller" | jq -r .token >"$tmp/$ns.key")
   endpoint_args=()
   if [[ $mode == direct ]]; then endpoint_args=(--endpoint "192.0.2.$host:51820"); fi
@@ -129,6 +161,15 @@ echo 'veyrnet encrypted payload' >"$tmp/payload/proof"
 ip netns exec "$b" python3 -m http.server 8080 --bind "$bip" --directory "$tmp/payload" >"$tmp/http.log" 2>&1 &
 pids+=("$!")
 transfer() { ip netns exec "$a" curl -fsS --max-time 1 "http://$bip:8080/proof"; }
+wait_transfer() {
+  local i
+  for i in {1..20}; do
+    if [[ $(transfer 2>/dev/null) == 'veyrnet encrypted payload' ]]; then return; fi
+    sleep .5
+  done
+  echo 'Mesh TCP transfer did not recover' >&2
+  return 1
+}
 for i in {1..20}; do if transfer >/dev/null 2>&1; then break; fi; sleep .5; done
 [[ $(transfer) == 'veyrnet encrypted payload' ]]
 cli "$a" ping node3
@@ -136,8 +177,7 @@ cli "$a" peers --json | jq -e '.peers[0] | .handshake > 0 and .received_bytes > 
 if [[ $mode == relay ]]; then
   cli "$a" peers --json | jq -e '.relay == "connected" and .peers[0].path == "relay"' >/dev/null
   ip netns exec "$a" wg show veyrnet0 endpoints | grep -Eq '127\.0\.0\.1:[1-9][0-9]*$'
-  kill "$relay_pid"
-  wait "$relay_pid"
+  stop_pid "$relay_pid"
   if transfer >/dev/null 2>&1; then echo 'traffic bypassed the relay'; exit 1; fi
   start_relay
   for i in {1..20}; do if transfer >/dev/null 2>&1; then break; fi; sleep .5; done
@@ -164,9 +204,45 @@ if [[ $mode == nat ]]; then
     sleep 1
   done
   cli "$a" peers --json | jq -e '.peers[0].path == "nat-direct"' >/dev/null
-  kill "$relay_pid"
-  wait "$relay_pid"
+  stop_pid "$relay_pid"
   [[ $(transfer) == 'veyrnet encrypted payload' ]]
+fi
+if (( 10#$soak_seconds > 0 )); then
+  soak_start=$SECONDS
+  sample() {
+    local process="$1" pid="$2"
+    ps -p "$pid" -o comm=,rss=,cputime= | awk -v name="$process" -v elapsed="$((SECONDS-soak_start))" \
+      '{printf "soak %ss %s rss_kib=%s cpu_time=%s\n", elapsed, name, $2, $3}'
+  }
+  sample controller "$controller_pid"
+  sample agent-a "$a_pid"
+  sample agent-b "$b_pid"
+  if [[ $mode == relay ]]; then sample relay "$relay_pid"; fi
+  identity_hash=$(sha256sum "$tmp/$a/identity.json")
+  stop_pid "$controller_pid"
+  start_controller
+  wait_transfer
+  stop_pid "$a_pid"
+  start_agent "$a"
+  a_pid=$agent_pid
+  wait_transfer
+  [[ $(sha256sum "$tmp/$a/identity.json") == "$identity_hash" ]]
+  next_cycle=$((SECONDS + 20))
+  while (( SECONDS-soak_start < 10#$soak_seconds )); do
+    wait_transfer
+    if (( SECONDS >= next_cycle )); then
+      cli "$a" down >/dev/null
+      cli "$a" up >/dev/null
+      wait_transfer
+      sample controller "$controller_pid"
+      sample agent-a "$a_pid"
+      sample agent-b "$b_pid"
+      if [[ $mode == relay ]]; then sample relay "$relay_pid"; fi
+      next_cycle=$((SECONDS + 20))
+    fi
+    sleep 1
+  done
+  echo "Soak completed after $((SECONDS-soak_start)) seconds"
 fi
 start=$SECONDS
 ctl_cmd nodes revoke --state "$tmp/controller" "$bid"
@@ -179,7 +255,7 @@ while ip -n "$b" link show veyrnet0 >/dev/null 2>&1; do
   sleep .25
 done
 cli "$a" peers --json | jq -e '.peers == []' >/dev/null
-kill "$controller_pid"
+stop_pid "$controller_pid"
 start=$SECONDS
 while ip -n "$a" link show veyrnet0 >/dev/null 2>&1; do
   (( SECONDS-start < 15 )) || { echo 'offline authorization did not expire'; exit 1; }
