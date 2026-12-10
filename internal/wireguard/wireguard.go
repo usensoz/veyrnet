@@ -24,6 +24,7 @@ type Settings struct {
 	Private   string
 	Port      int
 	Keepalive int
+	MTU       int
 	Peers     []api.Device
 }
 type Stats struct {
@@ -64,6 +65,9 @@ func render(c Settings, addresses bool) string {
 	fmt.Fprintf(&b, "[Interface]\nPrivateKey = %s\nListenPort = %d\n", c.Private, c.Port)
 	if addresses {
 		fmt.Fprintf(&b, "Address = %s/32\n", c.IP)
+		if c.MTU > 0 {
+			fmt.Fprintf(&b, "MTU = %d\n", c.MTU)
+		}
 	}
 	for _, p := range c.Peers {
 		fmt.Fprintf(&b, "\n[Peer]\nPublicKey = %s\nAllowedIPs = %s/32\n", p.PublicKey, p.IP)

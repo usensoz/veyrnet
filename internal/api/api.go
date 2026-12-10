@@ -42,12 +42,18 @@ type Identity struct {
 }
 type Heartbeat struct {
 	Endpoint string `json:"endpoint"`
+	RelayKey string `json:"relay_key,omitempty"`
+}
+type RelayGrant struct {
+	Address string `json:"address"`
+	Ticket  string `json:"ticket"`
 }
 type Network struct {
-	Self         Device   `json:"self"`
-	CIDR         string   `json:"cidr"`
-	LeaseSeconds int      `json:"lease_seconds"`
-	Peers        []Device `json:"peers"`
+	Self         Device      `json:"self"`
+	CIDR         string      `json:"cidr"`
+	LeaseSeconds int         `json:"lease_seconds"`
+	Peers        []Device    `json:"peers"`
+	Relay        *RelayGrant `json:"relay,omitempty"`
 }
 
 func Decode(r io.Reader, dest any) error {

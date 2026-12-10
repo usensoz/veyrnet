@@ -48,6 +48,7 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y wireguard-tools iproute2 iputils-ping jq
       - run: bash scripts/build.sh
       - run: sudo bash tests/e2e/linux-netns.sh
+      - run: sudo bash tests/e2e/linux-netns.sh dist/linux-amd64 relay
   docker:
     runs-on: ubuntu-24.04
     steps:

@@ -3,10 +3,12 @@ set -euo pipefail
 [[ $EUID == 0 ]] || { echo 'Run as root on an isolated Linux test runner'; exit 1; }
 for tool in ip wg ping curl jq openssl python3; do command -v "$tool" >/dev/null; done
 bin=$(realpath "${1:-dist/linux-amd64}")
-tmp=$(mktemp -d /tmp/mf-e2e.XXXXXX)
-ctl="mf-c-$$"
-a="mf-a-$$"
-b="mf-b-$$"
+mode=${2:-direct}
+[[ $mode == direct || $mode == relay ]]
+tmp=$(mktemp -d /tmp/veyrnet-e2e.XXXXXX)
+ctl="veyr-c-$$"
+a="veyr-a-$$"
+b="veyr-b-$$"
 pids=()
 cleanup() {
   status=$?
@@ -46,8 +48,23 @@ cli() {
   ip netns exec "$ns" "$bin/veyrnet" "$action" --state "$tmp/$ns" "$@"
 }
 ctl_cmd init --state "$tmp/controller" >/dev/null
+relay_args=()
+agent_args=()
+start_relay() {
+  ip netns exec "$ctl" "$bin/veyrnet-relay" serve \
+    --listen 192.0.2.1:9443 --health-listen 127.0.0.1:9081 \
+    --verify-key "$verify_key" --tls-cert "$tmp/cert" --tls-key "$tmp/key" >>"$tmp/relay.log" 2>&1 &
+  relay_pid=$!
+  pids+=("$relay_pid")
+}
+if [[ $mode == relay ]]; then
+  verify_key=$("$bin/veyrnet-relay" keygen --state "$tmp/controller")
+  relay_args=(--relay-address 192.0.2.1:9443 --relay-key "$tmp/controller/controller-relay.seed")
+  agent_args=(--relay)
+  start_relay
+fi
 ip netns exec "$ctl" "$bin/veyrnetd" serve --state "$tmp/controller" \
-  --listen 192.0.2.1:8443 --tls-cert "$tmp/cert" --tls-key "$tmp/key" --lease 10 >"$tmp/controller.log" 2>&1 &
+  --listen 192.0.2.1:8443 --tls-cert "$tmp/cert" --tls-key "$tmp/key" --lease 10 "${relay_args[@]}" >"$tmp/controller.log" 2>&1 &
 controller_pid=$!
 pids+=("$controller_pid")
 for i in {1..100}; do
@@ -58,7 +75,7 @@ ip netns exec "$a" curl -fsS --cacert "$tmp/cert" https://192.0.2.1:8443/readyz 
 for pair in "$a:2" "$b:3"; do
   ns=${pair%:*}
   host=${pair#*:}
-  ip netns exec "$ns" "$bin/veyrnet-agent" --state "$tmp/$ns" --ca "$tmp/cert" >"$tmp/$ns.log" 2>&1 &
+  ip netns exec "$ns" "$bin/veyrnet-agent" --state "$tmp/$ns" --ca "$tmp/cert" "${agent_args[@]}" >"$tmp/$ns.log" 2>&1 &
   pids+=("$!")
   for i in {1..100}; do
     if cli "$ns" status --json >/dev/null 2>&1; then break; fi
@@ -66,8 +83,10 @@ for pair in "$a:2" "$b:3"; do
   done
   cli "$ns" status --json >/dev/null
   (umask 077; ctl_cmd auth-key create --state "$tmp/controller" | jq -r .token >"$tmp/$ns.key")
+  endpoint_args=()
+  if [[ $mode == direct ]]; then endpoint_args=(--endpoint "192.0.2.$host:51820"); fi
   cli "$ns" up --name "node$host" --server https://192.0.2.1:8443 \
-    --endpoint "192.0.2.$host:51820" --key-file "$tmp/$ns.key" >/dev/null
+    "${endpoint_args[@]}" --key-file "$tmp/$ns.key" >/dev/null
 done
 aip=$(cli "$a" ip)
 bip=$(cli "$b" ip)
@@ -83,10 +102,20 @@ echo 'veyrnet encrypted payload' >"$tmp/payload/proof"
 ip netns exec "$b" python3 -m http.server 8080 --bind "$bip" --directory "$tmp/payload" >"$tmp/http.log" 2>&1 &
 pids+=("$!")
 transfer() { ip netns exec "$a" curl -fsS --max-time 1 "http://$bip:8080/proof"; }
-for i in {1..15}; do if transfer >/dev/null 2>&1; then break; fi; sleep .5; done
+for i in {1..20}; do if transfer >/dev/null 2>&1; then break; fi; sleep .5; done
 [[ $(transfer) == 'veyrnet encrypted payload' ]]
 cli "$a" ping node3
 cli "$a" peers --json | jq -e '.peers[0] | .handshake > 0 and .received_bytes > 0 and .sent_bytes > 0' >/dev/null
+if [[ $mode == relay ]]; then
+  cli "$a" peers --json | jq -e '.relay == "connected" and .peers[0].path == "relay"' >/dev/null
+  ip netns exec "$a" wg show veyrnet0 endpoints | grep -Eq '127\.0\.0\.1:[1-9][0-9]*$'
+  kill "$relay_pid"
+  wait "$relay_pid"
+  if transfer >/dev/null 2>&1; then echo 'traffic bypassed the relay'; exit 1; fi
+  start_relay
+  for i in {1..20}; do if transfer >/dev/null 2>&1; then break; fi; sleep .5; done
+  [[ $(transfer) == 'veyrnet encrypted payload' ]]
+fi
 start=$SECONDS
 ctl_cmd nodes revoke --state "$tmp/controller" "$bid"
 while transfer >/dev/null 2>&1; do
@@ -104,4 +133,4 @@ while ip -n "$a" link show veyrnet0 >/dev/null 2>&1; do
   (( SECONDS-start < 15 )) || { echo 'offline authorization did not expire'; exit 1; }
   sleep .25
 done
-echo 'Verified HTTPS enrollment, unique addresses, WireGuard traffic, revocation and offline teardown.'
+echo "Verified HTTPS enrollment, unique addresses, $mode WireGuard traffic, revocation and offline teardown."

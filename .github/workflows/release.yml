@@ -92,7 +92,7 @@ jobs:
               cp -R deployments/systemd "$stage/"
               cp scripts/{install,remove}-linux.sh "$stage/"
             fi
-            for binary in veyrnet veyrnet-agent veyrnetd; do
+            for binary in veyrnet veyrnet-agent veyrnetd veyrnet-relay; do
               executable="$stage/$binary"
               if [[ "$target" == windows-* ]]; then executable+=".exe"; fi
               cyclonedx-gomod bin -std -version "$version" -json -output "$stage/$binary.sbom.json" "$executable"

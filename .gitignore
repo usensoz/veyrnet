@@ -20,3 +20,4 @@ agent.lock
 agent.sock
 *.exe
 *.test
+controller-relay.seed

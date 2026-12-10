@@ -6,7 +6,13 @@
 - RC2 adds readiness tracking, deadline-driven authorization expiry, local IPC restrictions and native Windows and Linux installation paths. Windows AMD64 and Linux AMD64/ARM64 cross-builds succeeded. The Windows setup compiled with WinGet-installed Inno Setup 6.7.3.
 - Host is Windows 11 AMD64 build 26300 with Windows PowerShell 5.1, Go 1.27.5, Git 2.56.1, Node.js 24.16.0, npm 12.2.1 and WireGuard 1.1.1. Windows reports a pending reboot. The bootstrap file is blocked by the host PowerShell execution policy. The local race build needs a C compiler. CI uses Linux for race testing.
 - The host has an existing Veyrnet service. Installer replacement and removal are assigned to the Windows CI runner. Windows real tunnel traffic, Linux ARM64 runtime and legacy Windows Server runtime need separate evidence.
-- Publication requires successful release CI and verified package checksums. Continue with the alpha connectivity work while RC2 validation runs.
+- RC2 tag points to `a9c4bce`. Windows Server 2025 CI passed initial setup, in-place installation, installed CLI/IPC and uninstallation. Linux AMD64 CI passed direct WireGuard packet exchange, revocation and offline teardown. Docker, automated Linux race tests, Go vulnerability scans and packaging passed. [RC2 release workflow](https://github.com/usensoz/veyrnet/actions/runs/48606268815)
+
+## Alpha connectivity checkpoint
+
+- Implemented configurable TLS 1.3 relay transport with controller-signed, channel-bound device grants, bilateral policy enforcement and bounded queues. Agents use per-peer loopback proxy sockets to carry opaque WireGuard datagrams.
+- Windows AMD64 application tests passed, including actual TLS relay authorization and frame delivery. The in-process forwarding queue benchmark on Go 1.27.5, Windows 11 AMD64, Core i5-13420H measured 59.64 ns/op, 0 B/op and 0 allocs/op at a 1280-byte payload. This benchmark excludes socket I/O and encryption.
+- Next verify Linux namespace traffic, revocation, and relay restart. Add same-transport ICE discovery and negotiation, then verify direct preference and fallback before labeling the features ready.
 
 ## v0.1.0-rc.1 baseline
 

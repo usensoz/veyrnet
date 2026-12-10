@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/ed25519"
 	"crypto/tls"
 	"encoding/json"
 	"errors"
@@ -24,6 +25,7 @@ import (
 	"github.com/usensoz/veyrnet/internal/database"
 	"github.com/usensoz/veyrnet/internal/ipam"
 	"github.com/usensoz/veyrnet/internal/policy"
+	"github.com/usensoz/veyrnet/internal/relay"
 )
 
 func main() {
@@ -55,6 +57,7 @@ func run(args []string) error {
 	f := flag.NewFlagSet(command, flag.ExitOnError)
 	dir := f.String("state", config.State("controller"), "protected controller state directory")
 	var cidr, cert, key, listen, file *string
+	var relayAddress, relayKey *string
 	var lease *int
 	var ttl *time.Duration
 	switch command {
@@ -64,6 +67,8 @@ func run(args []string) error {
 		listen = f.String("listen", config.Env("LISTEN", ":8443"), "HTTPS listen address")
 		cert = f.String("tls-cert", config.Env("TLS_CERT", ""), "PEM certificate chain")
 		key = f.String("tls-key", config.Env("TLS_KEY", ""), "PEM private key")
+		relayAddress = f.String("relay-address", config.Env("RELAY_ADDRESS", ""), "optional relay DNS host and TCP port")
+		relayKey = f.String("relay-key", config.Env("RELAY_KEY", ""), "protected file containing the relay authorization seed")
 		def, e := strconv.Atoi(config.Env("LEASE_SECONDS", "60"))
 		if e != nil {
 			return errors.New("invalid VEYRNET_LEASE_SECONDS")
@@ -155,7 +160,22 @@ func run(args []string) error {
 		if _, e = db.CIDR(ctx); e != nil {
 			return e
 		}
-		srv := &http.Server{Addr: *listen, Handler: controller.Handler(db, *lease), TLSConfig: &tls.Config{MinVersion: tls.VersionTLS12}, ReadTimeout: 10 * time.Second, ReadHeaderTimeout: 4 * time.Second, WriteTimeout: 12 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 8192}
+		var signer ed25519.PrivateKey
+		if *relayAddress != "" || *relayKey != "" {
+			if !relay.Address(*relayAddress) {
+				return errors.New("provide a valid relay host:port")
+			}
+			seed, err := config.SecretFile(*relayKey)
+			if err != nil {
+				return errors.New("could not load the protected relay signing key")
+			}
+			var ok bool
+			signer, ok = relay.SigningKey(string(bytes.TrimSpace(seed)))
+			if !ok {
+				return errors.New("invalid relay signing seed")
+			}
+		}
+		srv := &http.Server{Addr: *listen, Handler: controller.HandlerWithRelay(db, *lease, *relayAddress, signer), TLSConfig: &tls.Config{MinVersion: tls.VersionTLS12}, ReadTimeout: 10 * time.Second, ReadHeaderTimeout: 4 * time.Second, WriteTimeout: 12 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 8192}
 		done := make(chan error, 1)
 		go func() { done <- srv.ListenAndServeTLS(*cert, *key) }()
 		select {

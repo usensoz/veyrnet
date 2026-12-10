@@ -3,6 +3,8 @@ package agent
 import (
 	"bytes"
 	"context"
+	"crypto/ed25519"
+	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
 	"errors"
@@ -20,6 +22,7 @@ import (
 	"github.com/usensoz/veyrnet/internal/api"
 	"github.com/usensoz/veyrnet/internal/config"
 	"github.com/usensoz/veyrnet/internal/ipc"
+	"github.com/usensoz/veyrnet/internal/relay"
 	"github.com/usensoz/veyrnet/internal/wireguard"
 )
 
@@ -49,6 +52,9 @@ type Agent struct {
 	deadline, timeNext      time.Time
 	controller, auth, issue string
 	probes                  map[string]probeResult
+	relayProof              ed25519.PrivateKey
+	relayTLS                *tls.Config
+	relay                   *relay.Client
 }
 type probeResult struct {
 	State string    `json:"state"`
@@ -60,6 +66,7 @@ type Peer struct {
 	Authorized   bool       `json:"authorized"`
 	Reachability string     `json:"reachability"`
 	ProbeAt      *time.Time `json:"probe_at,omitempty"`
+	Path         string     `json:"path"`
 }
 type Status struct {
 	Controller     string     `json:"controller"`
@@ -70,6 +77,7 @@ type Status struct {
 	Issue          string     `json:"issue,omitempty"`
 	LeaseUntil     *time.Time `json:"lease_until,omitempty"`
 	Peers          []Peer     `json:"peers"`
+	Relay          string     `json:"relay"`
 }
 
 func New(dir string, c *http.Client, t Tunnel, port, keepalive int) (*Agent, error) {
@@ -113,7 +121,28 @@ func (a *Agent) drop() error {
 	a.n = api.Network{}
 	a.deadline = time.Time{}
 	a.probes = make(map[string]probeResult)
+	a.CloseRelay()
 	return a.tunnel.Down()
+}
+
+func (a *Agent) EnableRelay() error {
+	transport, ok := a.client.Transport.(*http.Transport)
+	if !ok || transport.TLSClientConfig == nil {
+		return errors.New("relay requires the agent TLS configuration")
+	}
+	_, proof, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		return err
+	}
+	a.relayTLS, a.relayProof = transport.TLSClientConfig, proof
+	return nil
+}
+
+func (a *Agent) CloseRelay() {
+	if a.relay != nil {
+		a.relay.Close()
+		a.relay = nil
+	}
 }
 func (a *Agent) Run(ctx context.Context) {
 	tick := time.NewTicker(time.Second)
@@ -138,7 +167,11 @@ func (a *Agent) sync(ctx context.Context) error {
 	start := time.Now()
 	a.timeNext = start.Add(2 * time.Second)
 	var n api.Network
-	e := request(ctx, a.client, a.s.Server, "/v1/sync", a.s.Identity.Credential, api.Heartbeat{Endpoint: a.s.Endpoint}, &n)
+	hb := api.Heartbeat{Endpoint: a.s.Endpoint}
+	if a.relayProof != nil {
+		hb.RelayKey = relay.EncodePublic(a.relayProof.Public().(ed25519.PublicKey))
+	}
+	e := request(ctx, a.client, a.s.Server, "/v1/sync", a.s.Identity.Credential, hb, &n)
 	switch {
 	case errors.Is(e, api.ErrDenied):
 		a.controller, a.auth = "connected", "rejected"
@@ -160,6 +193,22 @@ func (a *Agent) sync(ctx context.Context) error {
 		return errors.Join(errors.New(a.issue), a.drop())
 	}
 	c := wireguard.Settings{IP: n.Self.IP, CIDR: n.CIDR, Private: a.s.Private, Port: a.port, Keepalive: a.keepalive, Peers: n.Peers}
+	if a.relayProof != nil {
+		if n.Relay == nil || !relay.Address(n.Relay.Address) || n.Relay.Ticket == "" || len(n.Peers) > relay.MaxPeers {
+			e = errors.New("controller did not provide valid relay authorization")
+		} else {
+			if a.relay == nil || a.relay.Address != n.Relay.Address {
+				a.CloseRelay()
+				a.relay = relay.NewClient(n.Relay.Address, a.relayTLS, a.relayProof)
+			}
+			c.Peers, e = a.relay.Configure(n.Relay.Ticket, a.port, n.Peers)
+			c.MTU = 1280
+		}
+		if e != nil {
+			a.issue = e.Error()
+			return errors.Join(e, a.drop())
+		}
+	}
 	if e = a.tunnel.Apply(c, deadline); e != nil {
 		a.issue = e.Error()
 		return errors.Join(e, a.drop())
@@ -234,7 +283,13 @@ func (a *Agent) up(ctx context.Context, r ipc.Request) error {
 	return a.sync(ctx)
 }
 func (a *Agent) status() Status {
-	s := Status{Controller: a.controller, Authentication: a.auth, Node: a.s.Name, Issue: a.issue, Peers: []Peer{}}
+	s := Status{Controller: a.controller, Authentication: a.auth, Node: a.s.Name, Issue: a.issue, Peers: []Peer{}, Relay: "disabled"}
+	if a.relayProof != nil {
+		s.Relay = "disconnected"
+		if a.relay != nil && a.relay.Connected() && time.Now().Before(a.deadline) {
+			s.Relay = "connected"
+		}
+	}
 	if !a.s.Enabled {
 		return s
 	}
@@ -253,7 +308,14 @@ func (a *Agent) status() Status {
 		s.IP, s.Interface = a.n.Self.IP, wireguard.Name
 	}
 	for _, p := range a.n.Peers {
-		peer := Peer{Device: p, Stats: stats[p.PublicKey], Authorized: true, Reachability: "unchecked"}
+		peer := Peer{Device: p, Stats: stats[p.PublicKey], Authorized: true, Reachability: "unchecked", Path: "offline"}
+		if peer.Handshake > 0 && time.Since(time.Unix(peer.Handshake, 0)) <= 180*time.Second {
+			if s.Relay == "connected" {
+				peer.Path = "relay"
+			} else if s.Relay == "disabled" {
+				peer.Path = "direct"
+			}
+		}
 		if probe, ok := a.probes[p.ID]; ok {
 			peer.Reachability, peer.ProbeAt = probe.State, &probe.At
 		}
@@ -293,7 +355,7 @@ func (a *Agent) Handle(ctx context.Context, r ipc.Request) (any, error) {
 		}
 		a.controller, a.issue = "unchecked", ""
 		return a.status(), nil
-	case "status", "peers", "ip":
+	case "status", "peers", "ip", "relay status":
 		return a.status(), nil
 	case "ping":
 		if !time.Now().Before(a.deadline) {

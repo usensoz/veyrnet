@@ -5,9 +5,11 @@ RUN go mod download
 COPY cmd ./cmd
 COPY internal ./internal
 RUN CGO_ENABLED=0 go build -trimpath -o /veyrnetd ./cmd/veyrnetd && \
+    CGO_ENABLED=0 go build -trimpath -o /veyrnet-relay ./cmd/veyrnet-relay && \
     install -d -m 0700 -o 65532 -g 65532 /rootfs/state
 FROM scratch
 COPY --from=build /veyrnetd /veyrnetd
+COPY --from=build /veyrnet-relay /veyrnet-relay
 COPY --from=build /rootfs/ /
 COPY LICENSE THIRD_PARTY_NOTICES.md /usr/share/doc/veyrnet/
 COPY licenses/ /usr/share/doc/veyrnet/licenses/

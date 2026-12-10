@@ -9,6 +9,7 @@ import (
 	"net/netip"
 	"os"
 	"reflect"
+	"strconv"
 	"strings"
 
 	"github.com/usensoz/veyrnet/internal/api"
@@ -139,7 +140,7 @@ func (b *native) Apply(ctx context.Context, c Settings) error {
 	if e != nil {
 		return e
 	}
-	if exists && (b.previous.IP != c.IP || b.previous.Port != c.Port || !owned[c.IP]) {
+	if exists && (b.previous.IP != c.IP || b.previous.Port != c.Port || b.previous.MTU != c.MTU || !owned[c.IP]) {
 		if e = b.Down(ctx); e != nil {
 			return e
 		}
@@ -161,6 +162,11 @@ func (b *native) Apply(ctx context.Context, c Settings) error {
 		}
 		if _, e = run(ctx, b.ip, "", "address", "add", c.IP+"/32", "dev", Name); e != nil {
 			return e
+		}
+		if c.MTU > 0 {
+			if _, e = run(ctx, b.ip, "", "link", "set", "dev", Name, "mtu", strconv.Itoa(c.MTU)); e != nil {
+				return e
+			}
 		}
 	}
 	// Drop old WireGuard authorization before installing new routes.

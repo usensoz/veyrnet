@@ -26,11 +26,15 @@ func main() {
 }
 func run(args []string) error {
 	if len(args) == 0 || args[0] == "help" || args[0] == "--help" {
-		fmt.Println("veyrnet up|down|status|peers|ip|ping|doctor|logout|version")
+		fmt.Println("veyrnet up|down|status|peers|ip|ping|doctor|logout|relay status|version")
 		fmt.Println("Use veyrnet <command> --help for options. Put options before positional arguments.")
 		return nil
 	}
 	action := args[0]
+	if action == "relay" && len(args) > 1 && args[1] == "status" {
+		action = "relay status"
+		args = args[1:]
+	}
 	f := flag.NewFlagSet(action, flag.ExitOnError)
 	dir := f.String("state", config.State("agent"), "agent state directory (Linux IPC)")
 	jsonOutput := f.Bool("json", false, "emit JSON")
@@ -46,7 +50,7 @@ func run(args []string) error {
 		f.StringVar(&req.Name, "name", config.Env("NAME", host), "device display name")
 		f.StringVar(&req.Endpoint, "endpoint", config.Env("ENDPOINT", ""), "advertised numeric IP:port")
 		secretFile = f.String("key-file", "", "owner-only enrollment key file")
-	case "down", "status", "peers", "ip", "ping", "doctor", "logout", "version":
+	case "down", "status", "peers", "ip", "ping", "doctor", "logout", "version", "relay status":
 	default:
 		return errors.New("unknown client command; see veyrnet help")
 	}
@@ -151,7 +155,9 @@ func run(args []string) error {
 		if e = json.Unmarshal(out.Data, &s); e != nil {
 			return e
 		}
-		if action == "ip" {
+		if action == "relay status" {
+			fmt.Println(s.Relay)
+		} else if action == "ip" {
 			if s.IP == "" {
 				return errors.New("no active mesh IP")
 			}
@@ -177,7 +183,7 @@ func showStatus(s agent.Status, peersOnly bool) {
 		fmt.Println()
 	}
 	w := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(w, "PEER\tIP\tAUTHORIZATION\tHEARTBEAT\tHANDSHAKE\tREACHABILITY\tRX / TX")
+	fmt.Fprintln(w, "PEER\tIP\tPATH\tAUTHORIZATION\tHEARTBEAT\tHANDSHAKE\tREACHABILITY\tRX / TX")
 	ago := func(v int64) string {
 		if v <= 0 {
 			return "never"
@@ -185,7 +191,7 @@ func showStatus(s agent.Status, peersOnly bool) {
 		return time.Since(time.Unix(v, 0)).Round(time.Second).String() + " ago"
 	}
 	for _, p := range s.Peers {
-		fmt.Fprintf(w, "%s\t%s\tallowed\t%s\t%s\t%s\t%d / %d\n", p.Name, p.IP, ago(p.Heartbeat), ago(p.Handshake), p.Reachability, p.Received, p.Sent)
+		fmt.Fprintf(w, "%s\t%s\t%s\tallowed\t%s\t%s\t%s\t%d / %d\n", p.Name, p.IP, p.Path, ago(p.Heartbeat), ago(p.Handshake), p.Reachability, p.Received, p.Sent)
 	}
 	_ = w.Flush()
 }

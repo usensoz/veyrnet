@@ -2,6 +2,7 @@ package controller
 
 import (
 	"context"
+	"crypto/ed25519"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/usensoz/veyrnet/internal/api"
 	"github.com/usensoz/veyrnet/internal/database"
+	"github.com/usensoz/veyrnet/internal/relay"
 )
 
 type bucket struct {
@@ -21,6 +23,10 @@ type bucket struct {
 }
 
 func Handler(db *database.Store, lease int) http.Handler {
+	return HandlerWithRelay(db, lease, "", nil)
+}
+
+func HandlerWithRelay(db *database.Store, lease int, address string, signer ed25519.PrivateKey) http.Handler {
 	var mu sync.Mutex
 	limits := make(map[string]bucket)
 	var nextSweep time.Time
@@ -58,10 +64,25 @@ func Handler(db *database.Store, lease int) http.Handler {
 			fail(w, e)
 			return
 		}
+		expires := time.Now().Add(time.Duration(lease) * time.Second)
+		if hb.RelayKey != "" {
+			if _, ok := relay.PublicKey(hb.RelayKey); !ok || len(signer) != ed25519.PrivateKeySize {
+				fail(w, api.ErrInput)
+				return
+			}
+		}
 		n, e := db.Sync(r.Context(), secret, hb.Endpoint, lease)
 		if e != nil {
 			fail(w, e)
 			return
+		}
+		if hb.RelayKey != "" {
+			ticket, err := relay.Issue(signer, n, hb.RelayKey, expires)
+			if err != nil {
+				fail(w, err)
+				return
+			}
+			n.Relay = &api.RelayGrant{Address: address, Ticket: ticket}
 		}
 		reply(w, 200, n)
 	})

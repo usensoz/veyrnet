@@ -55,6 +55,7 @@ func mainRun() error {
 	}
 	port := f.Int("port", portDefault, "WireGuard UDP listen port")
 	keep := f.Int("keepalive", keepDefault, "WireGuard keepalive in seconds")
+	relayEnabled := f.Bool("relay", config.Env("RELAY", "") == "true", "use the controller's relay for all authorized peers")
 	if e = f.Parse(os.Args[1:]); e != nil {
 		return e
 	}
@@ -122,6 +123,12 @@ func mainRun() error {
 		a, e := agent.New(root, client, worker, *port, *keep)
 		if e != nil {
 			return e
+		}
+		if *relayEnabled {
+			if e = a.EnableRelay(); e != nil {
+				return e
+			}
+			defer a.CloseRelay()
 		}
 		runCtx, stop := context.WithCancel(ctx)
 		done := make(chan struct{})
