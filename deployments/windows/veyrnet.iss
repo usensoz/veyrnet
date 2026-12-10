@@ -55,6 +55,7 @@ Name: "{group}\Veyrnet"; Filename: "{app}\veyrnet-gui.exe"; Components: desktop
 [Code]
 const
   ServiceKey = 'SYSTEM\CurrentControlSet\Services\VeyrNetAgent';
+  StartupKey = 'Software\Microsoft\Windows\CurrentVersion\Run';
   ReparsePoint = $400;
   InvalidAttributes = $FFFFFFFF;
 
@@ -146,8 +147,6 @@ begin
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
-const
-  StartupKey = 'Software\Microsoft\Windows\CurrentVersion\Run';
 var
   Desktop: String;
 begin
