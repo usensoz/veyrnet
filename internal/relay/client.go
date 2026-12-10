@@ -148,18 +148,19 @@ func (c *Client) Offers() []api.ICEOffer {
 	return offers
 }
 
-func (c *Client) Path(peer string) string {
+func (c *Client) Path(peer string) (string, float64) {
 	c.mu.Lock()
-	defer c.mu.Unlock()
-	if path := c.icePaths[peer]; path != nil {
+	path, connected := c.icePaths[peer], c.connected
+	c.mu.Unlock()
+	if path != nil {
 		if conn, kind := path.selected(); conn != nil && kind != "" {
-			return kind
+			return kind, path.latency()
 		}
 	}
-	if c.connected {
-		return "relay"
+	if connected {
+		return "relay", 0
 	}
-	return "offline"
+	return "offline", 0
 }
 
 func (c *Client) readUDP(peer string, socket *net.UDPConn) {

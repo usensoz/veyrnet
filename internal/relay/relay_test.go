@@ -11,8 +11,46 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pion/stun/v4"
 	"github.com/usensoz/veyrnet/internal/api"
 )
+
+func TestSTUNBinding(t *testing.T) {
+	listener, err := net.ListenPacket("udp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	go func() { _ = serveSTUN(t.Context(), listener) }()
+	udp := listener.LocalAddr().(*net.UDPAddr)
+	conn, err := net.DialUDP("udp4", nil, udp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	if err = conn.SetDeadline(time.Now().Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	request := stun.MustBuild(stun.TransactionID, stun.BindingRequest)
+	if _, err = conn.Write(request.Raw); err != nil {
+		t.Fatal(err)
+	}
+	var buf [512]byte
+	n, err := conn.Read(buf[:])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var response stun.Message
+	var mapped stun.XORMappedAddress
+	if err := stun.Decode(buf[:n], &response); err != nil || response.Type != stun.BindingSuccess ||
+		response.TransactionID != request.TransactionID || mapped.GetFrom(&response) != nil {
+		t.Fatalf("invalid binding response: %v", err)
+	}
+	local := conn.LocalAddr().(*net.UDPAddr)
+	if !mapped.IP.Equal(local.IP) || mapped.Port != local.Port {
+		t.Fatalf("mapping %s does not match %s", mapped.String(), local)
+	}
+}
 
 func TestTLSRelayAuthorizationAndDatagrams(t *testing.T) {
 	// Reuse the Go test server's local certificate while running the actual relay.

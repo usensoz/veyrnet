@@ -15,6 +15,10 @@ func ServeSTUN(ctx context.Context, listen string) error {
 	if err != nil {
 		return err
 	}
+	return serveSTUN(ctx, conn)
+}
+
+func serveSTUN(ctx context.Context, conn net.PacketConn) error {
 	defer conn.Close()
 	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
 	defer stop()

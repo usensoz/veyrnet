@@ -82,7 +82,7 @@ func HandlerWithRelay(db *database.Store, lease int, address string, signer ed25
 				return
 			}
 		}
-		n, e := db.Sync(r.Context(), secret, hb.Endpoint, lease)
+		n, e := db.SyncHeartbeat(r.Context(), secret, hb, lease)
 		if e != nil {
 			fail(w, e)
 			return

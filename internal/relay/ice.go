@@ -8,11 +8,13 @@ import (
 	"math/rand/v2"
 	"net"
 	"net/netip"
+	"os"
 	"sort"
 	"sync"
 	"time"
 
 	"github.com/pion/ice/v4"
+	"github.com/pion/logging"
 	"github.com/pion/stun/v4"
 	"github.com/usensoz/veyrnet/internal/api"
 )
@@ -36,11 +38,12 @@ type icePath struct {
 	done   chan struct{}
 	remote chan api.ICEOffer
 	kind   string
+	mesh   netip.Prefix
 }
 
 func newICE(parent context.Context, socket *net.UDPConn, stunServer *stun.URI, local, peer string, mesh netip.Prefix) *icePath {
 	ctx, cancel := context.WithCancel(parent)
-	p := &icePath{cancel: cancel, done: make(chan struct{}), remote: make(chan api.ICEOffer, 1)}
+	p := &icePath{cancel: cancel, done: make(chan struct{}), remote: make(chan api.ICEOffer, 1), mesh: mesh}
 	go func() {
 		defer close(p.done)
 		var credentials [42]byte
@@ -92,7 +95,9 @@ func (p *icePath) offer(peer string) api.ICEOffer {
 		if len(out.Candidates) == api.MaxICECandidates {
 			break
 		}
-		out.Candidates = append(out.Candidates, candidate.Marshal())
+		if ip, err := netip.ParseAddr(candidate.Address()); err == nil && ip.IsGlobalUnicast() && !p.mesh.Contains(ip.Unmap()) {
+			out.Candidates = append(out.Candidates, candidate.Marshal())
+		}
 	}
 	return out
 }
@@ -111,17 +116,39 @@ func (p *icePath) selected() (*ice.Conn, string) {
 	return p.conn, p.kind
 }
 
+func (p *icePath) latency() float64 {
+	p.mu.Lock()
+	a := p.agent
+	p.mu.Unlock()
+	if a != nil {
+		if stats, ok := a.GetSelectedCandidatePairStats(); ok && stats.ResponsesReceived > 0 {
+			return stats.CurrentRoundTripTime * 1000
+		}
+	}
+	return 0
+}
+
 func (p *icePath) connect(ctx context.Context, socket *net.UDPConn, stunServer *stun.URI, local, peer string, mesh netip.Prefix, ufrag, password string) bool {
 	types := []ice.CandidateType{ice.CandidateTypeHost}
-	var servers []*stun.URI
+	networks := []ice.NetworkType{ice.NetworkTypeUDP4, ice.NetworkTypeUDP6}
+	logger := &logging.DefaultLoggerFactory{Writer: os.Stderr, DefaultLogLevel: logging.LogLevelError}
+	var options []ice.AgentOption
 	if stunServer != nil {
 		types = append(types, ice.CandidateTypeServerReflexive)
-		servers = []*stun.URI{stunServer}
+		// STUN, host connectivity checks and WireGuard payloads must share the same bound port.
+		transport, err := net.ListenUDP("udp", &net.UDPAddr{})
+		if err != nil {
+			return false
+		}
+		defer transport.Close()
+		mux := ice.NewUniversalUDPMuxDefault(ice.UniversalUDPMuxParams{UDPConn: transport, Logger: logger.NewLogger("ice")})
+		defer mux.Close()
+		options = append(options, ice.WithUrls([]*stun.URI{stunServer}), ice.WithUDPMux(mux), ice.WithUDPMuxSrflx(mux))
 	}
-	a, err := ice.NewAgentWithOptions(
-		ice.WithUrls(servers), ice.WithCandidateTypes(types),
+	options = append(options,
+		ice.WithCandidateTypes(types), ice.WithLoggerFactory(logger),
 		ice.WithLocalCredentials(ufrag, password),
-		ice.WithNetworkTypes([]ice.NetworkType{ice.NetworkTypeUDP4, ice.NetworkTypeUDP6}),
+		ice.WithNetworkTypes(networks),
 		ice.WithMulticastDNSMode(ice.MulticastDNSModeDisabled),
 		ice.WithContinualGatheringPolicy(ice.GatherContinually),
 		ice.WithInterfaceFilter(func(name string) bool { return name != "veyrnet0" }),
@@ -132,6 +159,7 @@ func (p *icePath) connect(ctx context.Context, socket *net.UDPConn, stunServer *
 		ice.WithKeepaliveInterval(2*time.Second), ice.WithDisconnectedTimeout(6*time.Second),
 		ice.WithFailedTimeout(8*time.Second),
 	)
+	a, err := ice.NewAgentWithOptions(options...)
 	if err != nil {
 		return false
 	}

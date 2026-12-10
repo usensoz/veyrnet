@@ -58,10 +58,16 @@ func mainRun() error {
 	relayEnabled := f.Bool("relay", config.Env("RELAY", "") == "true", "use the controller's relay for all authorized peers")
 	iceEnabled := f.Bool("ice", config.Env("ICE", "") == "true", "prefer direct ICE paths and fall back through the relay")
 	stunServer := f.String("stun", config.Env("STUN", ""), "optional STUN endpoint for ICE, for example stun:stun.example.org:3478")
+	intervalDefault, e := time.ParseDuration(config.Env("SYNC_INTERVAL", "2s"))
+	if e != nil {
+		return errors.New("invalid VEYRNET_SYNC_INTERVAL")
+	}
+	interval := f.Duration("sync-interval", intervalDefault, "maximum controller synchronization interval (1s to 20s)")
 	if e = f.Parse(os.Args[1:]); e != nil {
 		return e
 	}
-	if f.NArg() != 0 || *port < 1 || *port > 65535 || *keep < 0 || *keep > 65535 || (*stunServer != "" && !*iceEnabled) {
+	if f.NArg() != 0 || *port < 1 || *port > 65535 || *keep < 0 || *keep > 65535 ||
+		(*stunServer != "" && !*iceEnabled) || *interval < time.Second || *interval > 20*time.Second {
 		return api.ErrInput
 	}
 	if !config.Privileged() {
@@ -126,6 +132,7 @@ func mainRun() error {
 		if e != nil {
 			return e
 		}
+		a.SetInterval(*interval)
 		if *relayEnabled || *iceEnabled {
 			if e = a.EnableRelay(*iceEnabled, *stunServer); e != nil {
 				return e

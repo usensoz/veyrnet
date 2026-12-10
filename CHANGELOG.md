@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.2.0-alpha.1
+
+- Add opt-in self-hosted TLS relay and STUN services. Relay authorization uses short-lived controller grants bound to each device and TLS session.
+- Use Pion ICE to negotiate direct UDP paths and use the relay when no ICE path is available. Both paths transport encrypted WireGuard datagrams.
+- Add the optional native Windows desktop, selected path and measured ICE RTT in peer status, and the `netcheck`, `routes` and `relay status` commands.
+- Report platform, agent version and last activity in controller inventory. Add local audit and relay inventory commands.
+- Schedule agent reconciliation by timer and limit repeated database heartbeat writes.
+
 ## v0.1.0-rc2
 
 - Report Windows agent readiness after initialization and remove owned WireGuard service entries during tunnel teardown.

@@ -26,7 +26,7 @@ func main() {
 }
 func run(args []string) error {
 	if len(args) == 0 || args[0] == "help" || args[0] == "--help" {
-		fmt.Println("veyrnet up|down|status|peers|ip|ping|doctor|logout|relay status|version")
+		fmt.Println("veyrnet up|down|status|peers|ip|ping|netcheck|doctor|routes|logout|relay status|version")
 		fmt.Println("Use veyrnet <command> --help for options. Put options before positional arguments.")
 		return nil
 	}
@@ -50,7 +50,7 @@ func run(args []string) error {
 		f.StringVar(&req.Name, "name", config.Env("NAME", host), "device display name")
 		f.StringVar(&req.Endpoint, "endpoint", config.Env("ENDPOINT", ""), "advertised numeric IP:port")
 		secretFile = f.String("key-file", "", "owner-only enrollment key file")
-	case "down", "status", "peers", "ip", "ping", "doctor", "logout", "version", "relay status":
+	case "down", "status", "peers", "ip", "ping", "doctor", "netcheck", "routes", "logout", "version", "relay status":
 	default:
 		return errors.New("unknown client command; see veyrnet help")
 	}
@@ -121,7 +121,7 @@ func run(args []string) error {
 		return errors.New(out.Error)
 	}
 	switch action {
-	case "doctor":
+	case "doctor", "netcheck":
 		var data map[string]any
 		if e = json.Unmarshal(out.Data, &data); e != nil {
 			return e
@@ -144,6 +144,17 @@ func run(args []string) error {
 			return e
 		}
 		showStatus(s, false)
+	case "routes":
+		var data struct {
+			Interface  string   `json:"interface"`
+			Configured []string `json:"configured_routes"`
+		}
+		if e := json.Unmarshal(out.Data, &data); e != nil {
+			return e
+		}
+		for _, prefix := range data.Configured {
+			fmt.Printf("%s\t%s\n", prefix, data.Interface)
+		}
 	case "ping":
 		var m map[string]any
 		if e = json.Unmarshal(out.Data, &m); e != nil {
@@ -183,7 +194,7 @@ func showStatus(s agent.Status, peersOnly bool) {
 		fmt.Println()
 	}
 	w := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(w, "PEER\tIP\tPATH\tAUTHORIZATION\tHEARTBEAT\tHANDSHAKE\tREACHABILITY\tRX / TX")
+	fmt.Fprintln(w, "PEER\tIP\tPATH\tICE RTT\tAUTHORIZATION\tHEARTBEAT\tHANDSHAKE\tREACHABILITY\tRX / TX")
 	ago := func(v int64) string {
 		if v <= 0 {
 			return "never"
@@ -191,7 +202,11 @@ func showStatus(s agent.Status, peersOnly bool) {
 		return time.Since(time.Unix(v, 0)).Round(time.Second).String() + " ago"
 	}
 	for _, p := range s.Peers {
-		fmt.Fprintf(w, "%s\t%s\t%s\tallowed\t%s\t%s\t%s\t%d / %d\n", p.Name, p.IP, p.Path, ago(p.Heartbeat), ago(p.Handshake), p.Reachability, p.Received, p.Sent)
+		latency := "-"
+		if p.LatencyMS > 0 {
+			latency = fmt.Sprintf("%.1fms", p.LatencyMS)
+		}
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\tallowed\t%s\t%s\t%s\t%d / %d\n", p.Name, p.IP, p.Path, latency, ago(p.Heartbeat), ago(p.Handshake), p.Reachability, p.Received, p.Sent)
 	}
 	_ = w.Flush()
 }

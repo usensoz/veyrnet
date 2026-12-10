@@ -35,6 +35,11 @@ CREATE TABLE devices (id TEXT PRIMARY KEY, name TEXT NOT NULL, pub TEXT UNIQUE N
 CREATE TABLE audit (id INTEGER PRIMARY KEY, time INTEGER NOT NULL, action TEXT NOT NULL, subject TEXT NOT NULL);
 PRAGMA user_version=1;`
 
+// Additive tables let older controllers reopen the database during rollback.
+const inventorySchema = `
+CREATE TABLE IF NOT EXISTS device_inventory (id TEXT PRIMARY KEY, platform TEXT NOT NULL, version TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS relay_config (id INTEGER PRIMARY KEY CHECK(id=1), address TEXT NOT NULL);`
+
 func Open(ctx context.Context, path string, create bool) (*Store, error) {
 	abs, e := filepath.Abs(path)
 	if e != nil {
@@ -65,13 +70,15 @@ func Open(ctx context.Context, path string, create bool) (*Store, error) {
 			if !create {
 				return errors.New("database is uninitialized")
 			}
-			_, e := t.ExecContext(ctx, schema)
-			return e
+			if _, e := t.ExecContext(ctx, schema); e != nil {
+				return e
+			}
 		case 1:
-			return nil
 		default:
 			return errors.New("unsupported database schema")
 		}
+		_, e := t.ExecContext(ctx, inventorySchema)
+		return e
 	})
 	if e != nil {
 		db.Close()
@@ -211,21 +218,41 @@ func scanDevice(row interface{ Scan(...any) error }) (api.Device, error) {
 	return d, e
 }
 func (s *Store) Sync(ctx context.Context, secret, endpoint string, lease int) (api.Network, error) {
+	return s.SyncHeartbeat(ctx, secret, api.Heartbeat{Endpoint: endpoint}, lease)
+}
+
+func (s *Store) SyncHeartbeat(ctx context.Context, secret string, heartbeat api.Heartbeat, lease int) (api.Network, error) {
 	var n api.Network
 	if !api.ValidSecret(secret) {
 		return n, api.ErrDenied
 	}
-	if !api.Endpoint(endpoint) {
+	endpoint := heartbeat.Endpoint
+	if !api.Endpoint(endpoint) || (heartbeat.Platform != "" && !api.Label(heartbeat.Platform)) ||
+		(heartbeat.Version != "" && !api.Label(heartbeat.Version)) {
 		return n, api.ErrInput
 	}
 	e := s.tx(ctx, func(t *sql.Tx) error {
 		var e error
-		n.Self, e = scanDevice(t.QueryRowContext(ctx, "UPDATE devices SET endpoint=?,heartbeat=? WHERE credential=? AND revoked=0 RETURNING "+columns, endpoint, time.Now().Unix(), api.Hash(secret)))
+		n.Self, e = scanDevice(t.QueryRowContext(ctx, "SELECT "+columns+" FROM devices WHERE credential=? AND revoked=0", api.Hash(secret)))
 		if errors.Is(e, sql.ErrNoRows) {
 			return api.ErrDenied
 		}
 		if e != nil {
 			return e
+		}
+		now := time.Now().Unix()
+		if n.Self.Endpoint != endpoint || now-n.Self.Heartbeat >= 10 {
+			if _, e = t.ExecContext(ctx, "UPDATE devices SET endpoint=?,heartbeat=? WHERE id=?", endpoint, now, n.Self.ID); e != nil {
+				return e
+			}
+			n.Self.Endpoint, n.Self.Heartbeat = endpoint, now
+		}
+		if heartbeat.Platform != "" && heartbeat.Version != "" {
+			if _, e = t.ExecContext(ctx, `INSERT INTO device_inventory(id,platform,version) VALUES (?,?,?)
+ON CONFLICT(id) DO UPDATE SET platform=excluded.platform,version=excluded.version
+WHERE device_inventory.platform<>excluded.platform OR device_inventory.version<>excluded.version`, n.Self.ID, heartbeat.Platform, heartbeat.Version); e != nil {
+				return e
+			}
 		}
 		var data []byte
 		if e := t.QueryRowContext(ctx, "SELECT cidr,policy FROM settings WHERE id=1").Scan(&n.CIDR, &data); e != nil {
@@ -328,6 +355,11 @@ func (s *Store) Change(ctx context.Context, action, subject string) error {
 		}
 		if n != 1 {
 			return fmt.Errorf("%s requires an existing eligible ID", action)
+		}
+		if action == "remove_device" {
+			if _, e = t.ExecContext(ctx, "DELETE FROM device_inventory WHERE id=?", subject); e != nil {
+				return e
+			}
 		}
 		return audit(ctx, t, action, subject)
 	})

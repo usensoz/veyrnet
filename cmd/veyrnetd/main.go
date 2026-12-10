@@ -37,7 +37,7 @@ func main() {
 }
 func run(args []string) error {
 	if len(args) == 0 || args[0] == "help" || args[0] == "--help" {
-		fmt.Println("veyrnetd init|serve|status|nodes list|inspect|revoke|remove|auth-key create|list|revoke|policy validate|apply|version")
+		fmt.Println("veyrnetd init|serve|status|nodes list|inspect|revoke|remove|relays list|audit list|auth-key create|list|revoke|policy validate|apply|version")
 		return nil
 	}
 	if args[0] == "version" {
@@ -47,7 +47,7 @@ func run(args []string) error {
 	command := args[0]
 	rest := args[1:]
 	switch command {
-	case "nodes", "auth-key", "policy":
+	case "nodes", "auth-key", "policy", "relays", "audit":
 		if len(rest) == 0 {
 			return errors.New("missing subcommand")
 		}
@@ -60,6 +60,8 @@ func run(args []string) error {
 	var relayAddress, relayKey *string
 	var lease *int
 	var ttl *time.Duration
+	var auditLimit *int
+	var auditBefore *int64
 	switch command {
 	case "init":
 		cidr = f.String("cidr", config.Env("CIDR", "10.77.0.0/24"), "mesh network")
@@ -78,7 +80,10 @@ func run(args []string) error {
 		ttl = f.Duration("ttl", time.Hour, "single-use key validity")
 	case "policy validate", "policy apply":
 		file = f.String("file", "-", "policy file or stdin")
-	case "status", "nodes list", "nodes inspect", "nodes revoke", "nodes remove", "auth-key list", "auth-key revoke":
+	case "audit list":
+		auditLimit = f.Int("limit", 100, "maximum number of audit events (1 to 1000)")
+		auditBefore = f.Int64("before", 0, "return events before this ID")
+	case "status", "nodes list", "nodes inspect", "nodes revoke", "nodes remove", "auth-key list", "auth-key revoke", "relays list":
 	default:
 		return errors.New("unknown controller command")
 	}
@@ -176,6 +181,9 @@ func run(args []string) error {
 			}
 		}
 		srv := &http.Server{Addr: *listen, Handler: controller.HandlerWithRelay(db, *lease, *relayAddress, signer), TLSConfig: &tls.Config{MinVersion: tls.VersionTLS12}, ReadTimeout: 10 * time.Second, ReadHeaderTimeout: 4 * time.Second, WriteTimeout: 12 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 8192}
+		if e = db.SetRelay(ctx, *relayAddress); e != nil {
+			return e
+		}
 		done := make(chan error, 1)
 		go func() { done <- srv.ListenAndServeTLS(*cert, *key) }()
 		select {
@@ -190,9 +198,13 @@ func run(args []string) error {
 		net, e := db.CIDR(ctx)
 		return result(map[string]string{"database": "ready", "cidr": net}, e)
 	case "nodes list":
-		return result(db.Devices(ctx))
+		return result(db.Inventory(ctx))
+	case "relays list":
+		return result(db.Relays(ctx))
+	case "audit list":
+		return result(db.Audit(ctx, *auditLimit, *auditBefore))
 	case "nodes inspect":
-		return result(db.Device(ctx, f.Arg(0)))
+		return result(db.InventoryDevice(ctx, f.Arg(0)))
 	case "nodes revoke":
 		return db.Change(ctx, "revoke_device", f.Arg(0))
 	case "nodes remove":

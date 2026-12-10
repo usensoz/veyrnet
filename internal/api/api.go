@@ -13,7 +13,7 @@ import (
 	"regexp"
 )
 
-const Version = "v0.1.0-rc2"
+const Version = "v0.2.0-alpha.1"
 const MaxLease = 60
 
 var label = regexp.MustCompile("^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,62}$")
@@ -44,6 +44,8 @@ type Heartbeat struct {
 	Endpoint string     `json:"endpoint"`
 	RelayKey string     `json:"relay_key,omitempty"`
 	ICE      []ICEOffer `json:"ice,omitempty"`
+	Platform string     `json:"platform,omitempty"`
+	Version  string     `json:"version,omitempty"`
 }
 type ICEOffer struct {
 	Peer       string   `json:"peer"`

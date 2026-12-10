@@ -1,0 +1,22 @@
+name: Bug report
+description: Report a reproducible Veyrnet problem
+body:
+  - type: input
+    id: version
+    attributes:
+      label: Veyrnet version, OS version and architecture
+    validations:
+      required: true
+  - type: textarea
+    id: behavior
+    attributes:
+      label: Expected and observed behavior
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce and relevant diagnostics
+      description: Include the path type and redact enrollment tokens, credentials, private keys and private endpoints where necessary. Use private reporting for security issues.
+    validations:
+      required: true

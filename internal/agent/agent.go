@@ -57,6 +57,9 @@ type Agent struct {
 	relayProof              ed25519.PrivateKey
 	relayTLS                *tls.Config
 	relay                   *relay.Client
+	legacyController        bool
+	interval                time.Duration
+	wake                    chan struct{}
 	iceEnabled              bool
 	stun                    *stun.URI
 }
@@ -71,6 +74,7 @@ type Peer struct {
 	Reachability string     `json:"reachability"`
 	ProbeAt      *time.Time `json:"probe_at,omitempty"`
 	Path         string     `json:"path"`
+	LatencyMS    float64    `json:"ice_rtt_ms,omitempty"`
 }
 type Status struct {
 	Controller     string     `json:"controller"`
@@ -86,7 +90,7 @@ type Status struct {
 }
 
 func New(dir string, c *http.Client, t Tunnel, port, keepalive int) (*Agent, error) {
-	a := &Agent{path: filepath.Join(dir, "identity.json"), client: c, tunnel: t, port: port, keepalive: keepalive, controller: "unchecked", auth: "unenrolled", probes: make(map[string]probeResult)}
+	a := &Agent{path: filepath.Join(dir, "identity.json"), client: c, tunnel: t, port: port, keepalive: keepalive, controller: "unchecked", auth: "unenrolled", probes: make(map[string]probeResult), interval: 2 * time.Second, wake: make(chan struct{}, 1)}
 	if _, e := os.Lstat(a.path); errors.Is(e, os.ErrNotExist) {
 		return a, nil
 	} else if e != nil {
@@ -120,6 +124,10 @@ func (a *Agent) persist(s state) error {
 		return e
 	}
 	a.s = s
+	select {
+	case a.wake <- struct{}{}:
+	default:
+	}
 	return nil
 }
 func (a *Agent) drop() error {
@@ -152,15 +160,25 @@ func (a *Agent) CloseRelay() {
 	}
 }
 func (a *Agent) Run(ctx context.Context) {
-	tick := time.NewTicker(time.Second)
-	defer tick.Stop()
+	timer := time.NewTimer(time.Hour)
+	timer.Stop()
+	defer timer.Stop()
 	for {
+		var next <-chan time.Time
+		a.mu.Lock()
+		if a.s.Enabled {
+			timer.Reset(max(time.Until(a.timeNext), 0))
+			next = timer.C
+		}
+		a.mu.Unlock()
 		select {
 		case <-ctx.Done():
 			return
-		case <-tick.C:
+		case <-a.wake:
+			timer.Stop()
+		case <-next:
 			a.mu.Lock()
-			if a.s.Enabled && time.Now().After(a.timeNext) {
+			if a.s.Enabled && !time.Now().Before(a.timeNext) {
 				previous := a.issue
 				if e := a.sync(ctx); e != nil && previous != a.issue {
 					slog.Warn("network reconciliation failed", "reason", e.Error())
@@ -170,11 +188,17 @@ func (a *Agent) Run(ctx context.Context) {
 		}
 	}
 }
+
+func (a *Agent) SetInterval(interval time.Duration) { a.interval = interval }
+
 func (a *Agent) sync(ctx context.Context) error {
 	start := time.Now()
-	a.timeNext = start.Add(2 * time.Second)
+	a.timeNext = start.Add(a.interval)
 	var n api.Network
 	hb := api.Heartbeat{Endpoint: a.s.Endpoint}
+	if !a.legacyController {
+		hb.Platform, hb.Version = runtime.GOOS+"-"+runtime.GOARCH, api.Version
+	}
 	if a.relayProof != nil {
 		hb.RelayKey = relay.EncodePublic(a.relayProof.Public().(ed25519.PublicKey))
 		if a.relay != nil && a.iceEnabled {
@@ -182,6 +206,10 @@ func (a *Agent) sync(ctx context.Context) error {
 		}
 	}
 	e := request(ctx, a.client, a.s.Server, "/v1/sync", a.s.Identity.Credential, hb, &n)
+	if errors.Is(e, api.ErrInput) && hb.RelayKey == "" && !a.legacyController {
+		e = request(ctx, a.client, a.s.Server, "/v1/sync", a.s.Identity.Credential, api.Heartbeat{Endpoint: hb.Endpoint}, &n)
+		a.legacyController = e == nil
+	}
 	switch {
 	case errors.Is(e, api.ErrDenied):
 		a.controller, a.auth = "connected", "rejected"
@@ -198,6 +226,9 @@ func (a *Agent) sync(ctx context.Context) error {
 		return errors.Join(e, a.drop())
 	}
 	deadline := start.Add(time.Duration(n.LeaseSeconds) * time.Second)
+	if refresh := start.Add(time.Duration(n.LeaseSeconds) * time.Second / 2); refresh.Before(a.timeNext) {
+		a.timeNext = refresh
+	}
 	if !time.Now().Before(deadline) {
 		a.issue = "controller authorization expired during synchronization"
 		return errors.Join(errors.New(a.issue), a.drop())
@@ -325,7 +356,7 @@ func (a *Agent) status() Status {
 		peer := Peer{Device: p, Stats: stats[p.PublicKey], Authorized: true, Reachability: "unchecked", Path: "offline"}
 		if peer.Handshake > 0 && time.Since(time.Unix(peer.Handshake, 0)) <= 180*time.Second {
 			if a.relay != nil {
-				peer.Path = a.relay.Path(p.ID)
+				peer.Path, peer.LatencyMS = a.relay.Path(p.ID)
 			} else if s.Relay == "disabled" {
 				peer.Path = "direct"
 			}
@@ -364,6 +395,7 @@ func (a *Agent) Handle(ctx context.Context, r ipc.Request) (any, error) {
 			}
 			a.s = state{}
 			a.auth = "unenrolled"
+			a.legacyController = false
 		} else if a.s.Identity.ID != "" {
 			a.auth = "stored"
 		}
@@ -371,6 +403,15 @@ func (a *Agent) Handle(ctx context.Context, r ipc.Request) (any, error) {
 		return a.status(), nil
 	case "status", "peers", "ip", "relay status":
 		return a.status(), nil
+	case "routes":
+		status := a.status()
+		peers := make([]string, 0, len(status.Peers))
+		if status.Interface != "" {
+			for _, peer := range status.Peers {
+				peers = append(peers, peer.IP+"/32")
+			}
+		}
+		return map[string]any{"interface": status.Interface, "configured_routes": peers}, nil
 	case "ping":
 		if !time.Now().Before(a.deadline) {
 			return nil, errors.New("no active peer authorization")
@@ -389,7 +430,9 @@ func (a *Agent) Handle(ctx context.Context, r ipc.Request) (any, error) {
 		}
 		return map[string]any{"peer": p.ID, "ip": p.IP, "probe": probe}, nil
 	case "doctor":
-		return a.doctor(ctx), nil
+		return a.doctor(ctx, true), nil
+	case "netcheck":
+		return a.doctor(ctx, false), nil
 	default:
 		return nil, api.ErrInput
 	}
@@ -410,7 +453,7 @@ func (a *Agent) findPeer(target string) (api.Device, error) {
 	}
 	return found, nil
 }
-func (a *Agent) doctor(ctx context.Context) map[string]any {
+func (a *Agent) doctor(ctx context.Context, probePeers bool) map[string]any {
 	s := a.status()
 	checks := map[string]any{"status": s, "platform": platform(), "privileged": config.Privileged(), "permission_check": "agent state directory verified at startup", "network": a.tunnel.Check()}
 	if e := config.CheckPrivate(filepath.Dir(a.path), true); e != nil {
@@ -455,11 +498,14 @@ func (a *Agent) doctor(ctx context.Context) map[string]any {
 			}
 		}
 	}
-	checks["routing"] = "checked against existing routes during activation"
+	checks["routing"] = "route conflict checks run during activation"
 	if strings.Contains(a.issue, "overlaps") {
 		checks["routing"] = a.issue
 	}
 	limit := len(s.Peers)
+	if !probePeers {
+		limit = 0
+	}
 	if limit > 3 {
 		limit = 3
 	}
