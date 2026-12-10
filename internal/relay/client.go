@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/pion/stun/v4"
 	"github.com/usensoz/veyrnet/internal/api"
 )
 
@@ -26,6 +27,7 @@ type Client struct {
 	mu        sync.Mutex
 	ticket    string
 	sockets   map[string]*net.UDPConn
+	icePaths  map[string]*icePath
 	connected bool
 	readers   sync.WaitGroup
 }
@@ -40,7 +42,8 @@ func NewClient(address string, config *tls.Config, proof ed25519.PrivateKey) *Cl
 	client := &Client{
 		Address: address, config: options, proof: proof, ctx: ctx, cancel: cancel,
 		done: make(chan struct{}), send: make(chan []byte, 64), refresh: make(chan struct{}, 1),
-		sockets: make(map[string]*net.UDPConn),
+		sockets:  make(map[string]*net.UDPConn),
+		icePaths: make(map[string]*icePath),
 	}
 	go client.run()
 	return client
@@ -53,8 +56,14 @@ func (c *Client) Close() {
 		_ = socket.Close()
 	}
 	clear(c.sockets)
+	for _, path := range c.icePaths {
+		path.cancel()
+	}
 	c.mu.Unlock()
 	<-c.done
+	for _, path := range c.icePaths {
+		<-path.done
+	}
 	c.readers.Wait()
 }
 
@@ -64,7 +73,14 @@ func (c *Client) Connected() bool {
 	return c.connected
 }
 
-func (c *Client) Configure(ticket string, port int, peers []api.Device) ([]api.Device, error) {
+type ICEConfig struct {
+	STUN    *stun.URI
+	Mesh    netip.Prefix
+	LocalID string
+	Offers  []api.ICEOffer
+}
+
+func (c *Client) Configure(ticket string, port int, peers []api.Device, settings *ICEConfig) ([]api.Device, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	list := make([]api.Device, len(peers))
@@ -85,11 +101,28 @@ func (c *Client) Configure(ticket string, port int, peers []api.Device) ([]api.D
 		keep[peer.ID] = true
 		peer.Endpoint = socket.LocalAddr().String()
 		list[i] = peer
+		if settings != nil && i < api.MaxICEPeers && c.icePaths[peer.ID] == nil {
+			c.icePaths[peer.ID] = newICE(c.ctx, socket, settings.STUN, settings.LocalID, peer.ID, settings.Mesh)
+		}
 	}
 	for id, socket := range c.sockets {
 		if !keep[id] {
 			_ = socket.Close()
 			delete(c.sockets, id)
+		}
+	}
+	for id, path := range c.icePaths {
+		if !keep[id] {
+			path.cancel()
+			<-path.done
+			delete(c.icePaths, id)
+		}
+	}
+	if settings != nil {
+		for _, offer := range settings.Offers {
+			if path := c.icePaths[offer.Peer]; path != nil && offer.Valid() {
+				path.update(offer)
+			}
 		}
 	}
 	if c.ticket != ticket {
@@ -100,6 +133,33 @@ func (c *Client) Configure(ticket string, port int, peers []api.Device) ([]api.D
 		}
 	}
 	return list, nil
+}
+
+func (c *Client) Offers() []api.ICEOffer {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	var offers []api.ICEOffer
+	for id, path := range c.icePaths {
+		offer := path.offer(id)
+		if offer.Valid() {
+			offers = append(offers, offer)
+		}
+	}
+	return offers
+}
+
+func (c *Client) Path(peer string) string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if path := c.icePaths[peer]; path != nil {
+		if conn, kind := path.selected(); conn != nil && kind != "" {
+			return kind
+		}
+	}
+	if c.connected {
+		return "relay"
+	}
+	return "offline"
 }
 
 func (c *Client) readUDP(peer string, socket *net.UDPConn) {
@@ -122,6 +182,16 @@ func (c *Client) readUDP(peer string, socket *net.UDPConn) {
 		}
 		if n == 0 || n > MaxDatagram {
 			continue
+		}
+		c.mu.Lock()
+		path := c.icePaths[peer]
+		c.mu.Unlock()
+		if path != nil {
+			if conn, kind := path.selected(); conn != nil && kind != "" {
+				if _, err := conn.Write(udp[32 : 32+n]); err == nil {
+					continue
+				}
+			}
 		}
 		select {
 		case c.send <- append([]byte(nil), udp[:32+n]...):

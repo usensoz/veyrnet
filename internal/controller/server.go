@@ -30,6 +30,7 @@ func HandlerWithRelay(db *database.Store, lease int, address string, signer ed25
 	var mu sync.Mutex
 	limits := make(map[string]bucket)
 	var nextSweep time.Time
+	signals := signaling{nodes: make(map[string]signalEntry)}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { reply(w, 200, map[string]string{"status": "ok"}) })
 	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
@@ -71,6 +72,16 @@ func HandlerWithRelay(db *database.Store, lease int, address string, signer ed25
 				return
 			}
 		}
+		if len(hb.ICE) > api.MaxICEPeers || (len(hb.ICE) > 0 && hb.RelayKey == "") {
+			fail(w, api.ErrInput)
+			return
+		}
+		for _, offer := range hb.ICE {
+			if !offer.Valid() {
+				fail(w, api.ErrInput)
+				return
+			}
+		}
 		n, e := db.Sync(r.Context(), secret, hb.Endpoint, lease)
 		if e != nil {
 			fail(w, e)
@@ -83,6 +94,9 @@ func HandlerWithRelay(db *database.Store, lease int, address string, signer ed25
 				return
 			}
 			n.Relay = &api.RelayGrant{Address: address, Ticket: ticket}
+			if len(hb.ICE) != 0 {
+				n.ICE = signals.exchange(n, hb.ICE, time.Now())
+			}
 		}
 		reply(w, 200, n)
 	})
@@ -128,7 +142,11 @@ func HandlerWithRelay(db *database.Store, lease int, address string, signer ed25
 			reply(w, 429, map[string]string{"error": "rate limited"})
 			return
 		}
-		r.Body = http.MaxBytesReader(w, r.Body, 8192)
+		maxBody := int64(8192)
+		if r.URL.Path == "/v1/sync" {
+			maxBody = 32768
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, maxBody)
 		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 		defer cancel()
 		mux.ServeHTTP(w, r.WithContext(ctx))

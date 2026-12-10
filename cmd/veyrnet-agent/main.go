@@ -56,10 +56,12 @@ func mainRun() error {
 	port := f.Int("port", portDefault, "WireGuard UDP listen port")
 	keep := f.Int("keepalive", keepDefault, "WireGuard keepalive in seconds")
 	relayEnabled := f.Bool("relay", config.Env("RELAY", "") == "true", "use the controller's relay for all authorized peers")
+	iceEnabled := f.Bool("ice", config.Env("ICE", "") == "true", "prefer direct ICE paths and fall back through the relay")
+	stunServer := f.String("stun", config.Env("STUN", ""), "optional STUN endpoint for ICE, for example stun:stun.example.org:3478")
 	if e = f.Parse(os.Args[1:]); e != nil {
 		return e
 	}
-	if f.NArg() != 0 || *port < 1 || *port > 65535 || *keep < 0 || *keep > 65535 {
+	if f.NArg() != 0 || *port < 1 || *port > 65535 || *keep < 0 || *keep > 65535 || (*stunServer != "" && !*iceEnabled) {
 		return api.ErrInput
 	}
 	if !config.Privileged() {
@@ -124,8 +126,8 @@ func mainRun() error {
 		if e != nil {
 			return e
 		}
-		if *relayEnabled {
-			if e = a.EnableRelay(); e != nil {
+		if *relayEnabled || *iceEnabled {
+			if e = a.EnableRelay(*iceEnabled, *stunServer); e != nil {
 				return e
 			}
 			defer a.CloseRelay()

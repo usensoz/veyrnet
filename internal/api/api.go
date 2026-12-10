@@ -41,9 +41,44 @@ type Identity struct {
 	Credential string `json:"credential"`
 }
 type Heartbeat struct {
-	Endpoint string `json:"endpoint"`
-	RelayKey string `json:"relay_key,omitempty"`
+	Endpoint string     `json:"endpoint"`
+	RelayKey string     `json:"relay_key,omitempty"`
+	ICE      []ICEOffer `json:"ice,omitempty"`
 }
+type ICEOffer struct {
+	Peer       string   `json:"peer"`
+	Ufrag      string   `json:"ufrag"`
+	Password   string   `json:"password"`
+	Candidates []string `json:"candidates"`
+}
+
+const MaxICEPeers = 8
+const MaxICECandidates = 8
+
+func (offer ICEOffer) Valid() bool {
+	validCredential := func(value string, min int) bool {
+		if len(value) < min || len(value) > 64 {
+			return false
+		}
+		for _, c := range value {
+			if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c == '+' || c == '/') {
+				return false
+			}
+		}
+		return true
+	}
+	if !ID(offer.Peer) || !validCredential(offer.Ufrag, 4) || !validCredential(offer.Password, 22) ||
+		len(offer.Candidates) == 0 || len(offer.Candidates) > MaxICECandidates {
+		return false
+	}
+	for _, candidate := range offer.Candidates {
+		if len(candidate) == 0 || len(candidate) > 240 {
+			return false
+		}
+	}
+	return true
+}
+
 type RelayGrant struct {
 	Address string `json:"address"`
 	Ticket  string `json:"ticket"`
@@ -54,6 +89,7 @@ type Network struct {
 	LeaseSeconds int         `json:"lease_seconds"`
 	Peers        []Device    `json:"peers"`
 	Relay        *RelayGrant `json:"relay,omitempty"`
+	ICE          []ICEOffer  `json:"ice,omitempty"`
 }
 
 func Decode(r io.Reader, dest any) error {

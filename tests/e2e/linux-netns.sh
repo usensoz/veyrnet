@@ -4,7 +4,7 @@ set -euo pipefail
 for tool in ip wg ping curl jq openssl python3; do command -v "$tool" >/dev/null; done
 bin=$(realpath "${1:-dist/linux-amd64}")
 mode=${2:-direct}
-[[ $mode == direct || $mode == relay ]]
+[[ $mode == direct || $mode == relay || $mode == ice ]]
 tmp=$(mktemp -d /tmp/veyrnet-e2e.XXXXXX)
 ctl="veyr-c-$$"
 a="veyr-a-$$"
@@ -57,10 +57,11 @@ start_relay() {
   relay_pid=$!
   pids+=("$relay_pid")
 }
-if [[ $mode == relay ]]; then
+if [[ $mode != direct ]]; then
   verify_key=$("$bin/veyrnet-relay" keygen --state "$tmp/controller")
   relay_args=(--relay-address 192.0.2.1:9443 --relay-key "$tmp/controller/controller-relay.seed")
   agent_args=(--relay)
+  if [[ $mode == ice ]]; then agent_args=(--ice); fi
   start_relay
 fi
 ip netns exec "$ctl" "$bin/veyrnetd" serve --state "$tmp/controller" \
@@ -114,6 +115,21 @@ if [[ $mode == relay ]]; then
   if transfer >/dev/null 2>&1; then echo 'traffic bypassed the relay'; exit 1; fi
   start_relay
   for i in {1..20}; do if transfer >/dev/null 2>&1; then break; fi; sleep .5; done
+  [[ $(transfer) == 'veyrnet encrypted payload' ]]
+fi
+if [[ $mode == ice ]]; then
+  selected_path() { cli "$a" peers --json | jq -e --arg path "$1" '.peers[0].path == $path' >/dev/null; }
+  for i in {1..25}; do if selected_path direct; then break; fi; sleep 1; done
+  selected_path direct
+  [[ $(transfer) == 'veyrnet encrypted payload' ]]
+  # Isolate the candidate transport without interrupting the loopback WireGuard proxy or HTTPS.
+  ip netns exec "$a" iptables -A OUTPUT -o eth0 -p udp -j DROP
+  for i in {1..25}; do if selected_path relay; then break; fi; sleep 1; done
+  selected_path relay
+  [[ $(transfer) == 'veyrnet encrypted payload' ]]
+  ip netns exec "$a" iptables -D OUTPUT -o eth0 -p udp -j DROP
+  for i in {1..55}; do if selected_path direct; then break; fi; sleep 1; done
+  selected_path direct
   [[ $(transfer) == 'veyrnet encrypted payload' ]]
 fi
 start=$SECONDS

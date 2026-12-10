@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -19,6 +20,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/pion/stun/v4"
 	"github.com/usensoz/veyrnet/internal/api"
 	"github.com/usensoz/veyrnet/internal/config"
 	"github.com/usensoz/veyrnet/internal/ipc"
@@ -55,6 +57,8 @@ type Agent struct {
 	relayProof              ed25519.PrivateKey
 	relayTLS                *tls.Config
 	relay                   *relay.Client
+	iceEnabled              bool
+	stun                    *stun.URI
 }
 type probeResult struct {
 	State string    `json:"state"`
@@ -125,7 +129,7 @@ func (a *Agent) drop() error {
 	return a.tunnel.Down()
 }
 
-func (a *Agent) EnableRelay() error {
+func (a *Agent) EnableRelay(ice bool, stunServer string) error {
 	transport, ok := a.client.Transport.(*http.Transport)
 	if !ok || transport.TLSClientConfig == nil {
 		return errors.New("relay requires the agent TLS configuration")
@@ -135,7 +139,9 @@ func (a *Agent) EnableRelay() error {
 		return err
 	}
 	a.relayTLS, a.relayProof = transport.TLSClientConfig, proof
-	return nil
+	a.iceEnabled = ice
+	a.stun, err = relay.ParseSTUN(stunServer)
+	return err
 }
 
 func (a *Agent) CloseRelay() {
@@ -170,6 +176,9 @@ func (a *Agent) sync(ctx context.Context) error {
 	hb := api.Heartbeat{Endpoint: a.s.Endpoint}
 	if a.relayProof != nil {
 		hb.RelayKey = relay.EncodePublic(a.relayProof.Public().(ed25519.PublicKey))
+		if a.relay != nil && a.iceEnabled {
+			hb.ICE = a.relay.Offers()
+		}
 	}
 	e := request(ctx, a.client, a.s.Server, "/v1/sync", a.s.Identity.Credential, hb, &n)
 	switch {
@@ -201,7 +210,11 @@ func (a *Agent) sync(ctx context.Context) error {
 				a.CloseRelay()
 				a.relay = relay.NewClient(n.Relay.Address, a.relayTLS, a.relayProof)
 			}
-			c.Peers, e = a.relay.Configure(n.Relay.Ticket, a.port, n.Peers)
+			var ice *relay.ICEConfig
+			if a.iceEnabled {
+				ice = &relay.ICEConfig{STUN: a.stun, Mesh: netip.MustParsePrefix(n.CIDR), LocalID: n.Self.ID, Offers: n.ICE}
+			}
+			c.Peers, e = a.relay.Configure(n.Relay.Ticket, a.port, n.Peers, ice)
 			c.MTU = 1280
 		}
 		if e != nil {
@@ -310,8 +323,8 @@ func (a *Agent) status() Status {
 	for _, p := range a.n.Peers {
 		peer := Peer{Device: p, Stats: stats[p.PublicKey], Authorized: true, Reachability: "unchecked", Path: "offline"}
 		if peer.Handshake > 0 && time.Since(time.Unix(peer.Handshake, 0)) <= 180*time.Second {
-			if s.Relay == "connected" {
-				peer.Path = "relay"
+			if a.relay != nil {
+				peer.Path = a.relay.Path(p.ID)
 			} else if s.Relay == "disabled" {
 				peer.Path = "direct"
 			}
