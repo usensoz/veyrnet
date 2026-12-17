@@ -2,6 +2,8 @@
 
 ## Unreleased · v0.3.0-dev
 
+- Update Pion DTLS from v3.1.9 to v3.1.16 after the dependency scan flagged six advisories in the ICE dependency graph.
+
 - Add a loopback-only web console with live device health, filters, traffic and authorized ping.
 - Resolve authorized names, IDs and IPs with the local agent. Discard stale ICMP observations and reconcile probe identity in linear time.
 - Switch new project revisions to the VeyrNet Noncommercial Source License 1.0. Earlier AGPL grants are unchanged.
