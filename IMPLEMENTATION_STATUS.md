@@ -2,7 +2,7 @@
 
 ## Local console preview
 
-Development only. Local checks use Chromium with synthetic agent responses. The development workspace lacks a Go compiler. Consult CI for Go formatting, vet, tests, builds and namespace results for the exact commit. Validate two real Windows peers, packaging and upgrade behavior before release. Check licensing provenance before distributing new binaries.
+Development only. Panel logic was checked in Node.js with synthetic agent responses. Browser rendering is unverified. The direct namespace test exercises the real dashboard HTTP and IPC paths. The development workspace lacks a Go compiler. Consult CI for Go formatting, vet, tests, builds and namespace results for the exact commit. Validate two real Windows peers, packaging and upgrade behavior before release. Check licensing provenance before distributing new binaries.
 
 ## v0.1.0-rc2 checkpoint
 

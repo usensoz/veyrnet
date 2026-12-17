@@ -209,6 +209,9 @@ for i in {1..20}; do if transfer >/dev/null 2>&1; then break; fi; sleep .5; done
 [[ $(cli "$a" resolve node3) == "$bip" ]]
 cli "$a" resolve --json "$bid" | jq -e --arg ip "$bip" '.ip == $ip' >/dev/null
 cli "$a" ping node3
+if [[ $mode == direct ]]; then
+  ip netns exec "$a" python3 "$test_dir/dashboard.py" "$bin/veyrnet" "$tmp/$a" "$bid" "$bip"
+fi
 ip netns exec "$a" python3 "$test_dir/udp-echo.py" client "$bip"
 speed=$(ip netns exec "$a" curl -fsS --max-time 20 -o "$tmp/download.bin" -w '%{speed_download}' "http://$bip:8080/transfer.bin")
 cmp "$tmp/payload/transfer.bin" "$tmp/download.bin"
