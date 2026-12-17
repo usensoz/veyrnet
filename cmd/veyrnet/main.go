@@ -26,7 +26,7 @@ func main() {
 }
 func run(args []string) error {
 	if len(args) == 0 || args[0] == "help" || args[0] == "--help" {
-		fmt.Println("veyrnet up|down|status|peers|ip|ping|netcheck|doctor|routes|logout|relay status|version")
+		fmt.Println("veyrnet up|down|status|peers|ip|resolve|dashboard|ping|netcheck|doctor|routes|logout|relay status|version")
 		fmt.Println("Use veyrnet <command> --help for options. Put options before positional arguments.")
 		return nil
 	}
@@ -50,7 +50,7 @@ func run(args []string) error {
 		f.StringVar(&req.Name, "name", config.Env("NAME", host), "device display name")
 		f.StringVar(&req.Endpoint, "endpoint", config.Env("ENDPOINT", ""), "advertised numeric IP:port")
 		secretFile = f.String("key-file", "", "owner-only enrollment key file")
-	case "down", "status", "peers", "ip", "ping", "doctor", "netcheck", "routes", "logout", "version", "relay status":
+	case "dashboard", "resolve", "down", "status", "peers", "ip", "ping", "doctor", "netcheck", "routes", "logout", "version", "relay status":
 	default:
 		return errors.New("unknown client command; see veyrnet help")
 	}
@@ -62,13 +62,19 @@ func run(args []string) error {
 			req.SetEndpoint = true
 		}
 	})
-	if action == "ping" {
+	if action == "ping" || action == "resolve" {
 		if f.NArg() != 1 {
-			return errors.New("usage: veyrnet ping [--json] <peer>")
+			return fmt.Errorf("usage: veyrnet %s [--json] <peer>", action)
 		}
 		req.Peer = f.Arg(0)
 	} else if f.NArg() != 0 {
 		return errors.New("unexpected arguments")
+	}
+	if action == "dashboard" {
+		if *jsonOutput {
+			return errors.New("dashboard is interactive, omit --json")
+		}
+		return dashboard(*dir)
 	}
 	if action == "version" {
 		if *jsonOutput {
@@ -155,6 +161,12 @@ func run(args []string) error {
 		for _, prefix := range data.Configured {
 			fmt.Printf("%s\t%s\n", prefix, data.Interface)
 		}
+	case "resolve":
+		var peer api.Device
+		if e = json.Unmarshal(out.Data, &peer); e != nil {
+			return e
+		}
+		fmt.Println(peer.IP)
 	case "ping":
 		var m map[string]any
 		if e = json.Unmarshal(out.Data, &m); e != nil {

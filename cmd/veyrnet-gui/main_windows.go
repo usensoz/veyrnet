@@ -92,7 +92,7 @@ func (d *desktop) show() {
 	button("Diagnostics", 358, 136, 105, func() { d.submit(ipc.Request{Action: "doctor"}) })
 	button("Settings", 471, 136, 79, d.settings)
 	button("About", 558, 136, 86, func() {
-		d.window.Hwnd().MessageBox("Veyrnet "+api.Version+"\r\nUmut Şensöz\r\nGNU AGPL-3.0\r\nhttps://zelrah.dev", "About Veyrnet", co.MB_ICONINFORMATION)
+		d.window.Hwnd().MessageBox("Veyrnet "+api.Version+"\r\nUmut Şensöz\r\nVeyrNet Noncommercial Source License 1.0\r\nhttps://zelrah.dev", "About Veyrnet", co.MB_ICONINFORMATION)
 	})
 	d.status = ui.NewStatic(d.window, ui.OptsStatic().Text("Reading agent status...").Position(ui.Dpi(24, 177)).Size(ui.Dpi(620, 22)).Layout(ui.LAY_RESIZE_HOLD))
 	label("Peers", 24, 212)

@@ -1,10 +1,22 @@
 # VeyrNet
 
+**Development preview · v0.3.0-dev · [Noncommercial use only](LICENSE)**
+
+This branch introduces a local network console and authorized peer lookup. Build the CLI and agent from the same revision. Existing release downloads do not include these features.
+
 **Your network. Your infrastructure. Your rules.**
 
 VeyrNet is a self-hosted mesh VPN by Umut Şensöz. It uses HTTPS for enrollment and configuration, SQLite for controller state, and WireGuard for direct encrypted peer traffic. It requires no external account, commercial coordination service, or telemetry. [GitHub repository](https://github.com/usensoz/veyrnet) · [Author website](https://zelrah.dev)
 
 The v0.2 series adds experimental self-hosted relay and ICE connectivity alongside direct WireGuard. Consult the release notes and [compatibility matrix](docs/validation.md) for the environments and transports verified for each build.
+
+## Local console
+
+Run `veyrnet dashboard` with the same local permissions and state directory as `veyrnet status`. Open the printed link on this computer. The process binds a random IPv4 loopback port. Keep the URL private. Its fragment grants access to local status and authorized peer pings until you stop the command with Ctrl+C. Reopen the original link after reloading. Do not proxy or expose this console. No external web assets or analytics are used.
+
+Filter by path, search by name, ID or IP, copy a mesh address or run a single ICMP check. The page polls every five seconds while visible. Probe observations expire after one minute. Traffic counters are WireGuard totals and can reset when the interface changes. An offline path indicates no recent handshake or no selected transport. Check the lease, controller and peer firewall before drawing conclusions.
+
+For scripts, run `veyrnet resolve backup` or `veyrnet resolve --json backup`. Resolution consults the agent's current authorization snapshot. It does not change system DNS or prove reachability. Use the immutable ID for automation. Missing or ambiguous names, disabled agents and expired authorizations fail closed.
 
 ## Architecture
 
@@ -113,6 +125,8 @@ For automatic endpoint negotiation or TCP relay, follow [self-hosted connectivit
 | `up [--server URL] [--name LABEL] [--endpoint IP:PORT] [--key-file FILE]` | Enroll or resume and activate |
 | `down` / `logout` | Stop the tunnel, retaining or deleting local identity respectively |
 | `status` / `peers` / `ip` | Show connection state, authorized peers, or active mesh IP |
+| `resolve [--json] PEER` | Return an authorized peer address or its ID, name and IP as JSON |
+| `dashboard` | Serve a private local console until Ctrl+C |
 | `ping [--json] PEER` | Probe by immutable ID, IP, or unambiguous name |
 | `doctor [--json]` | Check privileges, dependencies, TLS, controller and peer state |
 | `netcheck` / `routes` / `relay status` | Check network prerequisites, show configured peer routes, or show the current relay session state |
@@ -142,4 +156,8 @@ Place flags before positional arguments. Controller overrides include `VEYRNET_S
 
 See the [release validation and upgrade guide](docs/validation.md) for identity-preserving upgrades, rollback and operator tests.
 
-Copyright © 2026 Umut Şensöz. Released under [GNU AGPL-3.0](LICENSE). See [third-party notices](THIRD_PARTY_NOTICES.md).
+## License and source access
+
+Copyright © 2026 Umut Şensöz. This revision is source-available under the [VeyrNet Noncommercial Source License 1.0](LICENSE). Personal noncommercial use, inspection, modification and redistribution are permitted under its terms. Commercial use, including internal company networks, paid services and resale, requires prior written permission from business@zelrah.dev. Publish corresponding source to recipients and users of modified services as specified in the license.
+
+Earlier [AGPL revisions](https://github.com/usensoz/veyrnet/tree/380ddeb61ee39cc1f1c2502947704248de75500b) retain their original terms. Dependencies retain their [own licenses](THIRD_PARTY_NOTICES.md).

@@ -1,5 +1,9 @@
 # Implementation status
 
+## Local console preview
+
+Development only. Local checks use Chromium with synthetic agent responses. The development workspace lacks a Go compiler. Consult CI for Go formatting, vet, tests, builds and namespace results for the exact commit. Validate two real Windows peers, packaging and upgrade behavior before release. Check licensing provenance before distributing new binaries.
+
 ## v0.1.0-rc2 checkpoint
 
 - Baseline `13bc0a4` is the remote main commit after tag `v0.1.0-rc.1`. Local Go build, tests, vet, module verification and the source vulnerability scan passed. [Remote baseline CI](https://github.com/usensoz/veyrnet/actions/runs/48600681714)

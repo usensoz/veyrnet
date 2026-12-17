@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased · v0.3.0-dev
+
+- Add a loopback-only web console with live device health, filters, traffic and authorized ping.
+- Resolve authorized names, IDs and IPs with the local agent. Discard stale ICMP observations and reconcile probe identity in linear time.
+- Switch new project revisions to the VeyrNet Noncommercial Source License 1.0. Earlier AGPL grants are unchanged.
+
 ## v0.2.0-alpha.1
 
 - Add opt-in self-hosted TLS relay and STUN services. Relay authorization uses short-lived controller grants bound to each device and TLS session.

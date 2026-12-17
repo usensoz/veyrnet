@@ -181,6 +181,7 @@ aip=$(cli "$a" ip)
 bip=$(cli "$b" ip)
 [[ $aip != "$bip" ]]
 cli "$a" peers --json | jq -e '.peers == []' >/dev/null
+if cli "$a" resolve node3; then exit 1; fi
 nodes=$(ctl_cmd nodes list --state "$tmp/controller")
 aid=$(jq -r '.[] | select(.name=="node2") | .id' <<<"$nodes")
 bid=$(jq -r '.[] | select(.name=="node3") | .id' <<<"$nodes")
@@ -205,6 +206,8 @@ wait_transfer() {
 }
 for i in {1..20}; do if transfer >/dev/null 2>&1; then break; fi; sleep .5; done
 [[ $(transfer) == 'veyrnet encrypted payload' ]]
+[[ $(cli "$a" resolve node3) == "$bip" ]]
+cli "$a" resolve --json "$bid" | jq -e --arg ip "$bip" '.ip == $ip' >/dev/null
 cli "$a" ping node3
 ip netns exec "$a" python3 "$test_dir/udp-echo.py" client "$bip"
 speed=$(ip netns exec "$a" curl -fsS --max-time 20 -o "$tmp/download.bin" -w '%{speed_download}' "http://$bip:8080/transfer.bin")
@@ -302,6 +305,7 @@ until cli "$a" peers --json | jq -e '.peers == []' >/dev/null; do
   (( SECONDS-start < 15 )) || { echo 'the surviving agent retained a revoked peer'; exit 1; }
   sleep .25
 done
+if cli "$a" resolve node3; then exit 1; fi
 stop_pid "$controller_pid"
 start=$SECONDS
 while ip -n "$a" link show veyrnet0 >/dev/null 2>&1; do
