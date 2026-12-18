@@ -1,8 +1,8 @@
 # Implementation status
 
-## Local console preview
+## v0.3.0 release validation
 
-Development only. Panel logic was checked in Node.js with synthetic agent responses. Browser rendering is unverified. The direct namespace test exercises the real dashboard HTTP and IPC paths. The development workspace lacks a Go compiler. Consult CI for Go formatting, vet, tests, builds and namespace results for the exact commit. Validate two real Windows peers, packaging and upgrade behavior before release. Check licensing provenance before distributing new binaries.
+The direct namespace suite exercises dashboard HTTP and IPC paths. Release jobs must pass Linux AMD64/ARM64 traffic and revocation, Windows compilation and installer lifecycle, Linux package installation, browser UI, SBOM and dependency scanning. See the Actions evidence for the exact published tag. Windows data-plane interoperability and independent security auditing remain outstanding. Earlier AGPL tags retain their original license terms.
 
 ## v0.1.0-rc2 checkpoint
 

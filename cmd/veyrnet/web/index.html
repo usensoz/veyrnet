@@ -16,6 +16,12 @@
   <div class="bar"><svg width="46" height="46" viewBox="0 0 46 46" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="8" y="10" width="30" height="21" rx="3"/><path d="M23 31v6m-8 0h16M15 21l4 4 10-10"/></svg><div><small>This device</small><h2 id="node">—</h2></div><button id="ip" disabled>—</button></div>
   <dl><div><dt>Controller</dt><dd id="controller"></dd></div><div><dt>Authentication</dt><dd id="authentication"></dd></div><div><dt>Relay</dt><dd id="relay"></dd></div><div><dt>Lease remaining</dt><dd id="lease"></dd></div></dl>
 </section>
+<section class="summary" aria-label="Network paths">
+  <div><small>Authorized peers</small><strong id="total">—</strong></div>
+  <div><small>Direct / NAT direct</small><strong id="direct">—</strong></div>
+  <div><small>Via relay</small><strong id="relayed">—</strong></div>
+  <div><small>Offline path</small><strong id="offline">—</strong></div>
+</section>
 <div class="bar tools"><h2>Peers <span id="count"></span></h2>
 <input type="search" id="search" placeholder="Find by name, IP or ID" aria-label="Search peers">
 <select id="filter" aria-label="Filter by path"><option value="">All paths</option><option value="direct">Direct</option><option value="nat-direct">NAT direct</option><option value="relay">Relay</option><option value="offline">Offline</option></select></div>

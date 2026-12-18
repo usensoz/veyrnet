@@ -1,7 +1,8 @@
 # Changelog
 
-## Unreleased · v0.3.0-dev
+## v0.3.0 — 2026-12-18
 
+- Add release automation with verified install, upgrade and release checks, Linux package validation, browser UI tests and bounded module-download retries.
 - Update Pion DTLS from v3.1.9 to v3.1.16 after the dependency scan flagged six advisories in the ICE dependency graph.
 
 - Add a loopback-only web console with live device health, filters, traffic and authorized ping.

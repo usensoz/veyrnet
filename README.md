@@ -1,8 +1,10 @@
 # VeyrNet
 
-**Development preview · v0.3.0-dev · [Noncommercial use only](LICENSE)**
+**Mesh VPN · v0.3.0 · [Noncommercial use only](LICENSE)**
 
-This branch introduces a local network console and authorized peer lookup. Build the CLI and agent from the same revision. Existing release downloads do not include these features.
+[Download VeyrNet](https://github.com/usensoz/veyrnet/releases) · [Deployment guide](docs/deployment.md) · [Security](SECURITY.md)
+
+Ubuntu 24.04 AMD64 and ARM64 are the verified mesh targets. Windows is a preview with installer, service and CLI checks. Real Windows tunnel transfer remains under validation. Use matching CLI and agent releases. An independent security audit remains pending.
 
 **Your network. Your infrastructure. Your rules.**
 
@@ -37,13 +39,13 @@ flowchart LR
 
 Each agent generates its WireGuard key locally. The controller sees public keys and connection metadata. Peer access requires an explicit bidirectional group rule. A local tunnel worker enforces the controller's short authorization lease.
 
-| Capability | v0.2 series |
+| Capability | v0.3 series |
 | --- | --- |
 | Enrollment | Single-use expiring keys, separate device credentials, immutable IDs |
 | Addressing | Configurable RFC1918 IPv4 pool, peer-specific /32 routes |
 | Access | Deny by default, bidirectional group rules, revocation |
 | Transport | Direct WireGuard, opt-in ICE UDP negotiation, self-hosted TLS relay |
-| Operations | Background agents, optional Windows desktop, inventory, audit history, path and peer diagnostics |
+| Operations | Local network console, background agents, optional Windows desktop, inventory, audit history, path and peer diagnostics |
 | Outside scope | Exit nodes, subnet routing, private DNS, SSO, mobile and macOS |
 
 ## Platform verification
@@ -53,11 +55,21 @@ Each agent generates its WireGuard key locally. The controller sees public keys 
 | Windows AMD64 | Built | Tested HTTPS enrollment, local state, agent service startup, named-pipe IPC, and WireGuard tool detection on Windows NT 10.0.26300. Tunnel activation and transfer remain unverified. |
 | Windows Server AMD64 | Windows binary built | Modern Server runtime verification pending. Windows Server 2012 R2 predates the Windows minimum for current Go. [Go minimum requirements](https://go.dev/wiki/MinimumRequirements#windows) |
 | Linux AMD64 | Built | Real WireGuard traffic, revocation and offline teardown verified in isolated network namespaces on Ubuntu 24.04. |
-| Linux ARM64 | Built | Runtime verification pending. |
+| Linux ARM64 | Built | Direct and relay WireGuard traffic, controller authorization and revocation exercised in Ubuntu 24.04 network namespaces. |
 
 ## Install
 
 Build with Go 1.27.5 using `bash scripts/build.sh`, or download your target's binaries from [GitHub Releases](https://github.com/usensoz/veyrnet/releases). Check each download against `SHA256SUMS` before renaming it to its command name, keeping the `.exe` suffix on Windows. On Linux, install `wireguard-tools`, `iproute2`, and `iputils-ping` for a kernel with WireGuard support. Install the binaries in `/usr/local/bin` and use the [systemd units](deployments/systemd/) for persistent operation.
+
+For a packaged Linux installation, verify the checksums before unpacking the archive. Install the agent on each node and the controller on the server.
+
+```sh
+sudo apt-get install wireguard-tools iproute2 iputils-ping
+sudo bash install-linux.sh . agent
+sudo veyrnet status
+```
+
+Use `sudo bash install-linux.sh . controller` on the server, then follow the deployment guide to initialize protected state and configure TLS. Uninstall with `sudo bash remove-linux.sh agent`. State is retained for rollback.
 
 On Windows, install [official WireGuard](https://www.wireguard.com/install/) in Program Files and run the AMD64 setup executable. For scripted installation with a private CA, use an elevated PowerShell session with an execution policy that trusts the script. Add `-ControllerCA C:\path\ca.pem` to the following command.
 
@@ -132,7 +144,7 @@ For automatic endpoint negotiation or TCP relay, follow [self-hosted connectivit
 | `netcheck` / `routes` / `relay status` | Check network prerequisites, show configured peer routes, or show the current relay session state |
 | `version` / `help` | Show version or usage |
 
-Client commands accept `--json` except help. Exit codes are 0 for success, 1 for operation failure, and 2 for flag parsing errors. `doctor` reports findings in output. Linux management uses a root-owned Unix socket. Windows uses a local SYSTEM/Administrators named pipe and checks the server process is elevated.
+Client commands accept `--json` except help and dashboard. Exit codes are 0 for success, 1 for operation failure, and 2 for flag parsing errors. `doctor` reports findings in output. Linux management uses a root-owned Unix socket. Windows uses a local SYSTEM/Administrators named pipe and checks the server process is elevated.
 
 | Controller command | Purpose |
 | --- | --- |

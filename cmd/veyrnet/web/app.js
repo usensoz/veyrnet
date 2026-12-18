@@ -100,6 +100,10 @@ function render() {
   const q = $('search').value.toLowerCase().trim();
   const path = $('filter').value;
   const all = live ? s.peers : [];
+  $('total').textContent = live ? all.length : '—';
+  $('direct').textContent = live ? all.filter(p => p.path === 'direct' || p.path === 'nat-direct').length : '—';
+  $('relayed').textContent = live ? all.filter(p => p.path === 'relay').length : '—';
+  $('offline').textContent = live ? all.filter(p => p.path === 'offline').length : '—';
   const peers = all.filter(p => (!path || p.path === path) &&
     [p.name,p.ip,p.id].some(v => v.toLowerCase().includes(q)));
   $('count').textContent = peers.length === all.length ? all.length : peers.length+' / '+all.length;

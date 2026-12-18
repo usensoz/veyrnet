@@ -11,7 +11,7 @@
 | Windows Server 2012 R2 | Unsupported by the current Go runtime | Use a current Windows release for the agent or use a supported Linux peer |
 | Ubuntu 24.04 AMD64 | CI network namespaces, encrypted ICMP and TCP traffic, revocation and lease expiry | Physical NIC and internet tests |
 | Debian AMD64 | Linux AMD64 cross-build | Native package installation and runtime |
-| Linux ARM64 | Linux ARM64 cross-build | Native controller, agent, relay and WireGuard traffic |
+| Ubuntu 24.04 ARM64 | Native direct and relay namespace CI with real WireGuard traffic | Physical NIC and external internet tests |
 | Restrictive networks and separate internet links | Isolated relay and filtered UDP verification | External NAT types, IPv6, captive or proxy-only environments |
 
 Review the specific release workflow before interpreting any build or CI result. [Go platform requirements](https://go.dev/wiki/MinimumRequirements#windows)
@@ -29,7 +29,7 @@ Keep raw credentials and private keys out of test records. Record exact versions
 
 ## Upgrades and rollback
 
-Stop services before copying state. Back up the complete controller state and agent state using the [deployment guide](deployment.md). For each of `v0.1.0-rc.1 → v0.1.0-rc2`, `v0.1.0-rc2 → v0.2.0-alpha.1`, and `v0.2.0-alpha.1 → v0.2.0-rc.1`, do the following on a disposable copy first:
+Stop services before copying state. Back up the complete controller state and agent state using the [deployment guide](deployment.md). For each of `v0.1.0-rc.1 → v0.1.0-rc2`, `v0.1.0-rc2 → v0.2.0-alpha.1`,, and `v0.2.0-alpha.1 → v0.3.0`, do the following on a disposable copy first:
 
 1. Save device IDs, public keys, IP addresses and policy. Save a SHA-256 digest of each private identity file to a protected local record.
 2. For Windows run the new installer over the existing default installation. On Linux run `sudo bash install-linux.sh PACKAGE_DIRECTORY agent` and, on the controller, the corresponding `controller` command. Existing service arguments, CA, and protected data are part of the upgrade.
