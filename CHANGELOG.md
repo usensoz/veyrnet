@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.3.0 — 2026-12-18
+
+- Add release automation with verified install, upgrade and release checks, Linux package validation, browser UI tests and bounded module-download retries.
+- Update Pion DTLS from v3.1.9 to v3.1.16 after the dependency scan flagged six advisories in the ICE dependency graph.
+
+- Add a loopback-only web console with live device health, filters, traffic and authorized ping.
+- Resolve authorized names, IDs and IPs with the local agent. Discard stale ICMP observations and reconcile probe identity in linear time.
+- Switch new project revisions to the VeyrNet Noncommercial Source License 1.0. Earlier AGPL grants are unchanged.
+
 ## v0.2.0-alpha.1
 
 - Add opt-in self-hosted TLS relay and STUN services. Relay authorization uses short-lived controller grants bound to each device and TLS session.

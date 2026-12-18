@@ -1,5 +1,9 @@
 # Implementation status
 
+## v0.3.0 release validation
+
+The direct namespace suite exercises dashboard HTTP and IPC paths. Release jobs must pass Linux AMD64/ARM64 traffic and revocation, Windows compilation and installer lifecycle, Linux package installation, browser UI, SBOM and dependency scanning. See the Actions evidence for the exact published tag. Windows data-plane interoperability and independent security auditing remain outstanding. Earlier AGPL tags retain their original license terms.
+
 ## v0.1.0-rc2 checkpoint
 
 - Baseline `13bc0a4` is the remote main commit after tag `v0.1.0-rc.1`. Local Go build, tests, vet, module verification and the source vulnerability scan passed. [Remote baseline CI](https://github.com/usensoz/veyrnet/actions/runs/48600681714)

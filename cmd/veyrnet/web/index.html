@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Network • VeyrNet</title>
+<link href="/style.css" rel="stylesheet">
+<script defer src="/app.js"></script>
+<header><div class="wrap bar">
+  <strong><svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true"><path fill="#9aefbd" d="M1 5h8l8 16-4 8zM14 5h6l-3 6zM24 5h7L20 27l-4-7z"/></svg>VeyrNet</strong>
+  <span>Local console</span><button id="refresh">↻ Refresh</button>
+</div></header>
+<main class="wrap">
+<div class="bar title"><h1>Network</h1><span id="updated" role="status">Reading agent…</span></div>
+<p id="notice" role="alert" hidden></p>
+<section aria-label="Local device" id="device">
+  <div class="bar"><svg width="46" height="46" viewBox="0 0 46 46" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="8" y="10" width="30" height="21" rx="3"/><path d="M23 31v6m-8 0h16M15 21l4 4 10-10"/></svg><div><small>This device</small><h2 id="node">—</h2></div><button id="ip" disabled>—</button></div>
+  <dl><div><dt>Controller</dt><dd id="controller"></dd></div><div><dt>Authentication</dt><dd id="authentication"></dd></div><div><dt>Relay</dt><dd id="relay"></dd></div><div><dt>Lease remaining</dt><dd id="lease"></dd></div></dl>
+</section>
+<section class="summary" aria-label="Network paths">
+  <div><small>Authorized peers</small><strong id="total">—</strong></div>
+  <div><small>Direct / NAT direct</small><strong id="direct">—</strong></div>
+  <div><small>Via relay</small><strong id="relayed">—</strong></div>
+  <div><small>Offline path</small><strong id="offline">—</strong></div>
+</section>
+<div class="bar tools"><h2>Peers <span id="count"></span></h2>
+<input type="search" id="search" placeholder="Find by name, IP or ID" aria-label="Search peers">
+<select id="filter" aria-label="Filter by path"><option value="">All paths</option><option value="direct">Direct</option><option value="nat-direct">NAT direct</option><option value="relay">Relay</option><option value="offline">Offline</option></select></div>
+<section aria-label="Authorized peers">
+<div class="grid labels"><span>Device / mesh IP</span><span>Path / ICE RTT</span><span>Handshake</span><span>Received / sent</span><span>ICMP</span></div>
+<div id="rows"></div>
+</section>
+<p class="hint">Select an IP to copy it. A handshake shows recent WireGuard activity. Firewalls can block ping replies.</p>
+<footer>VeyrNet · Noncommercial Source License 1.0</footer>
+</main>
+<output id="toast" role="status" hidden></output>
+</html>

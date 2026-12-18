@@ -21,6 +21,11 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
         with:
           go-version-file: go.mod
+      - name: Download and verify Go modules
+        shell: bash
+        run: |
+          bash scripts/retry-download.sh go mod download
+          go mod verify
       - name: Check formatting
         shell: bash
         run: |
@@ -32,8 +37,9 @@ jobs:
       - if: runner.os == 'Linux'
         run: go test -race ./...
       - name: Scan dependencies
+        shell: bash
         run: |
-          go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
+          bash scripts/retry-download.sh go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
           govulncheck ./...
   linux-wireguard:
     runs-on: ${{ matrix.os }}
@@ -55,6 +61,11 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
         with:
           go-version-file: go.mod
+      - name: Download and verify Go modules
+        shell: bash
+        run: |
+          bash scripts/retry-download.sh go mod download
+          go mod verify
       - run: sudo apt-get update && sudo apt-get install -y wireguard-tools iproute2 iputils-ping iptables nftables jq tcpdump
       - run: go build -trimpath -o dist/native/ ./cmd/...
         env:

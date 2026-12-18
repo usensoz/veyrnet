@@ -257,23 +257,8 @@ func (a *Agent) sync(ctx context.Context) error {
 		a.issue = e.Error()
 		return errors.Join(e, a.drop())
 	}
-	for id := range a.probes {
-		unchanged := false
-		for _, p := range n.Peers {
-			if p.ID != id {
-				continue
-			}
-			for _, old := range a.n.Peers {
-				if old.ID == id && old.IP == p.IP && old.PublicKey == p.PublicKey {
-					unchanged = true
-					break
-				}
-			}
-			break
-		}
-		if !unchanged {
-			delete(a.probes, id)
-		}
+	if len(a.probes) > 0 {
+		a.retainProbes(n.Peers)
 	}
 	a.n, a.deadline, a.issue = n, deadline, ""
 	return nil
@@ -360,7 +345,7 @@ func (a *Agent) status() Status {
 				peer.Path = "direct"
 			}
 		}
-		if probe, ok := a.probes[p.ID]; ok {
+		if probe, ok := a.probes[p.ID]; ok && time.Since(probe.At) < time.Minute {
 			peer.Reachability, peer.ProbeAt = probe.State, &probe.At
 		}
 		s.Peers = append(s.Peers, peer)
@@ -377,6 +362,15 @@ func (a *Agent) Handle(ctx context.Context, r ipc.Request) (any, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	switch r.Action {
+	case "resolve":
+		if !a.s.Enabled || !time.Now().Before(a.deadline) {
+			return nil, errors.New("no active peer authorization")
+		}
+		peer, err := a.findPeer(r.Peer)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]string{"id": peer.ID, "name": peer.Name, "ip": peer.IP}, nil
 	case "up":
 		e := a.up(ctx, r)
 		if e != nil {
@@ -443,7 +437,7 @@ func (a *Agent) pingPeer(ctx context.Context, target string) (any, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	current, err := a.findPeer(peer.ID)
-	if err != nil || !time.Now().Before(a.deadline) || current.PublicKey != peer.PublicKey || current.IP != peer.IP {
+	if err != nil || probeCtx.Err() != nil || !time.Now().Before(a.deadline) || current.PublicKey != peer.PublicKey || current.IP != peer.IP {
 		return nil, errors.New("peer authorization changed during the probe")
 	}
 	a.probes[peer.ID] = result
@@ -537,4 +531,22 @@ func (a *Agent) doctor(ctx context.Context, probePeers bool) map[string]any {
 	checks["status"] = a.status()
 	a.mu.Unlock()
 	return checks
+}
+
+// Keep recent observations only for unchanged, still authorized identities.
+// Index both snapshots once instead of scanning them for every probe.
+func (a *Agent) retainProbes(next []api.Device) {
+	old := make(map[string]api.Device, len(a.n.Peers))
+	for _, p := range a.n.Peers {
+		old[p.ID] = p
+	}
+	kept := make(map[string]probeResult, len(a.probes))
+	for _, p := range next {
+		prev, exists := old[p.ID]
+		probe, ok := a.probes[p.ID]
+		if exists && ok && prev.IP == p.IP && prev.PublicKey == p.PublicKey && time.Since(probe.At) < time.Minute {
+			kept[p.ID] = probe
+		}
+	}
+	a.probes = kept
 }

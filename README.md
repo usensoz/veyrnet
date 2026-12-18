@@ -1,10 +1,24 @@
 # VeyrNet
 
+**Mesh VPN · v0.3.0 · [Noncommercial use only](LICENSE)**
+
+[Download VeyrNet](https://github.com/usensoz/veyrnet/releases) · [Deployment guide](docs/deployment.md) · [Security](SECURITY.md)
+
+Ubuntu 24.04 AMD64 and ARM64 are the verified mesh targets. Windows is a preview with installer, service and CLI checks. Real Windows tunnel transfer remains under validation. Use matching CLI and agent releases. An independent security audit remains pending.
+
 **Your network. Your infrastructure. Your rules.**
 
 VeyrNet is a self-hosted mesh VPN by Umut Şensöz. It uses HTTPS for enrollment and configuration, SQLite for controller state, and WireGuard for direct encrypted peer traffic. It requires no external account, commercial coordination service, or telemetry. [GitHub repository](https://github.com/usensoz/veyrnet) · [Author website](https://zelrah.dev)
 
 The v0.2 series adds experimental self-hosted relay and ICE connectivity alongside direct WireGuard. Consult the release notes and [compatibility matrix](docs/validation.md) for the environments and transports verified for each build.
+
+## Local console
+
+Run `veyrnet dashboard` with the same local permissions and state directory as `veyrnet status`. Open the printed link on this computer. The process binds a random IPv4 loopback port. Keep the URL private. Its fragment grants access to local status and authorized peer pings until you stop the command with Ctrl+C. Reopen the original link after reloading. Do not proxy or expose this console. No external web assets or analytics are used.
+
+Filter by path, search by name, ID or IP, copy a mesh address or run a single ICMP check. The page polls every five seconds while visible. Probe observations expire after one minute. Traffic counters are WireGuard totals and can reset when the interface changes. An offline path indicates no recent handshake or no selected transport. Check the lease, controller and peer firewall before drawing conclusions.
+
+For scripts, run `veyrnet resolve backup` or `veyrnet resolve --json backup`. Resolution consults the agent's current authorization snapshot. It does not change system DNS or prove reachability. Use the immutable ID for automation. Missing or ambiguous names, disabled agents and expired authorizations fail closed.
 
 ## Architecture
 
@@ -25,13 +39,13 @@ flowchart LR
 
 Each agent generates its WireGuard key locally. The controller sees public keys and connection metadata. Peer access requires an explicit bidirectional group rule. A local tunnel worker enforces the controller's short authorization lease.
 
-| Capability | v0.2 series |
+| Capability | v0.3 series |
 | --- | --- |
 | Enrollment | Single-use expiring keys, separate device credentials, immutable IDs |
 | Addressing | Configurable RFC1918 IPv4 pool, peer-specific /32 routes |
 | Access | Deny by default, bidirectional group rules, revocation |
 | Transport | Direct WireGuard, opt-in ICE UDP negotiation, self-hosted TLS relay |
-| Operations | Background agents, optional Windows desktop, inventory, audit history, path and peer diagnostics |
+| Operations | Local network console, background agents, optional Windows desktop, inventory, audit history, path and peer diagnostics |
 | Outside scope | Exit nodes, subnet routing, private DNS, SSO, mobile and macOS |
 
 ## Platform verification
@@ -41,11 +55,21 @@ Each agent generates its WireGuard key locally. The controller sees public keys 
 | Windows AMD64 | Built | Tested HTTPS enrollment, local state, agent service startup, named-pipe IPC, and WireGuard tool detection on Windows NT 10.0.26300. Tunnel activation and transfer remain unverified. |
 | Windows Server AMD64 | Windows binary built | Modern Server runtime verification pending. Windows Server 2012 R2 predates the Windows minimum for current Go. [Go minimum requirements](https://go.dev/wiki/MinimumRequirements#windows) |
 | Linux AMD64 | Built | Real WireGuard traffic, revocation and offline teardown verified in isolated network namespaces on Ubuntu 24.04. |
-| Linux ARM64 | Built | Runtime verification pending. |
+| Linux ARM64 | Built | Direct and relay WireGuard traffic, controller authorization and revocation exercised in Ubuntu 24.04 network namespaces. |
 
 ## Install
 
 Build with Go 1.27.5 using `bash scripts/build.sh`, or download your target's binaries from [GitHub Releases](https://github.com/usensoz/veyrnet/releases). Check each download against `SHA256SUMS` before renaming it to its command name, keeping the `.exe` suffix on Windows. On Linux, install `wireguard-tools`, `iproute2`, and `iputils-ping` for a kernel with WireGuard support. Install the binaries in `/usr/local/bin` and use the [systemd units](deployments/systemd/) for persistent operation.
+
+For a packaged Linux installation, verify the checksums before unpacking the archive. Install the agent on each node and the controller on the server.
+
+```sh
+sudo apt-get install wireguard-tools iproute2 iputils-ping
+sudo bash install-linux.sh . agent
+sudo veyrnet status
+```
+
+Use `sudo bash install-linux.sh . controller` on the server, then follow the deployment guide to initialize protected state and configure TLS. Uninstall with `sudo bash remove-linux.sh agent`. State is retained for rollback.
 
 On Windows, install [official WireGuard](https://www.wireguard.com/install/) in Program Files and run the AMD64 setup executable. For scripted installation with a private CA, use an elevated PowerShell session with an execution policy that trusts the script. Add `-ControllerCA C:\path\ca.pem` to the following command.
 
@@ -113,12 +137,14 @@ For automatic endpoint negotiation or TCP relay, follow [self-hosted connectivit
 | `up [--server URL] [--name LABEL] [--endpoint IP:PORT] [--key-file FILE]` | Enroll or resume and activate |
 | `down` / `logout` | Stop the tunnel, retaining or deleting local identity respectively |
 | `status` / `peers` / `ip` | Show connection state, authorized peers, or active mesh IP |
+| `resolve [--json] PEER` | Return an authorized peer address or its ID, name and IP as JSON |
+| `dashboard` | Serve a private local console until Ctrl+C |
 | `ping [--json] PEER` | Probe by immutable ID, IP, or unambiguous name |
 | `doctor [--json]` | Check privileges, dependencies, TLS, controller and peer state |
 | `netcheck` / `routes` / `relay status` | Check network prerequisites, show configured peer routes, or show the current relay session state |
 | `version` / `help` | Show version or usage |
 
-Client commands accept `--json` except help. Exit codes are 0 for success, 1 for operation failure, and 2 for flag parsing errors. `doctor` reports findings in output. Linux management uses a root-owned Unix socket. Windows uses a local SYSTEM/Administrators named pipe and checks the server process is elevated.
+Client commands accept `--json` except help and dashboard. Exit codes are 0 for success, 1 for operation failure, and 2 for flag parsing errors. `doctor` reports findings in output. Linux management uses a root-owned Unix socket. Windows uses a local SYSTEM/Administrators named pipe and checks the server process is elevated.
 
 | Controller command | Purpose |
 | --- | --- |
@@ -142,4 +168,8 @@ Place flags before positional arguments. Controller overrides include `VEYRNET_S
 
 See the [release validation and upgrade guide](docs/validation.md) for identity-preserving upgrades, rollback and operator tests.
 
-Copyright © 2026 Umut Şensöz. Released under [GNU AGPL-3.0](LICENSE). See [third-party notices](THIRD_PARTY_NOTICES.md).
+## License and source access
+
+Copyright © 2026 Umut Şensöz. This revision is source-available under the [VeyrNet Noncommercial Source License 1.0](LICENSE). Personal noncommercial use, inspection, modification and redistribution are permitted under its terms. Commercial use, including internal company networks, paid services and resale, requires prior written permission from business@zelrah.dev. Publish corresponding source to recipients and users of modified services as specified in the license.
+
+Earlier [AGPL revisions](https://github.com/usensoz/veyrnet/tree/380ddeb61ee39cc1f1c2502947704248de75500b) retain their original terms. Dependencies retain their [own licenses](THIRD_PARTY_NOTICES.md).
