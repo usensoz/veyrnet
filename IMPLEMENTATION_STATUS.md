@@ -1,6 +1,6 @@
 # Implementation status
 
-## v0.3.0 release validation
+## v0.3.1 release validation
 
 The direct namespace suite exercises dashboard HTTP and IPC paths. Release jobs must pass Linux AMD64/ARM64 traffic and revocation, Windows compilation and installer lifecycle, Linux package installation, browser UI, SBOM and dependency scanning. See the Actions evidence for the exact published tag. Windows data-plane interoperability and independent security auditing remain outstanding. Earlier AGPL tags retain their original license terms.
 

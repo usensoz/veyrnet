@@ -2,35 +2,52 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Network • VeyrNet</title>
+<title>VeyrNet</title>
 <link href="/style.css" rel="stylesheet">
 <script defer src="/app.js"></script>
 <header><div class="wrap bar">
-  <strong><svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true"><path fill="#9aefbd" d="M1 5h8l8 16-4 8zM14 5h6l-3 6zM24 5h7L20 27l-4-7z"/></svg>VeyrNet</strong>
-  <span>Local console</span><button id="refresh">↻ Refresh</button>
+  <strong><svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true"><path fill="#08735e" d="M1 5h8l8 16-4 8zM14 5h6l-3 6zM24 5h7L20 27l-4-7z"/></svg>VeyrNet</strong>
+  <button id="help" data-tr="Yardım">Help</button>
+  <select id="language" aria-label="Language / Dil"><option value="en">English</option><option value="tr">Türkçe</option></select>
 </div></header>
 <main class="wrap">
-<div class="bar title"><h1>Network</h1><span id="updated" role="status">Reading agent…</span></div>
+<div class="bar title"><h1 data-tr="Ağım">My network</h1><span id="updated"></span><button id="refresh" data-tr="↻ Yenile">↻ Refresh</button></div>
 <p id="notice" role="alert" hidden></p>
-<section aria-label="Local device" id="device">
-  <div class="bar"><svg width="46" height="46" viewBox="0 0 46 46" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="8" y="10" width="30" height="21" rx="3"/><path d="M23 31v6m-8 0h16M15 21l4 4 10-10"/></svg><div><small>This device</small><h2 id="node">—</h2></div><button id="ip" disabled>—</button></div>
-  <dl><div><dt>Controller</dt><dd id="controller"></dd></div><div><dt>Authentication</dt><dd id="authentication"></dd></div><div><dt>Relay</dt><dd id="relay"></dd></div><div><dt>Lease remaining</dt><dd id="lease"></dd></div></dl>
+<section id="device" aria-labelledby="node">
+  <svg viewBox="0 0 320 160" aria-hidden="true" fill="none" stroke="currentColor">
+    <g stroke-dasharray="4 5"><path d="M0 95L70 48 162 85 239 28 320 76M70 48L88 133 162 85 265 132 320 76M239 28L265 132M88 133L0 95"/></g>
+    <g fill="#87e6bb"><circle cx="70" cy="48" r="4"/><circle cx="88" cy="133" r="4"/><circle cx="239" cy="28" r="4"/><circle cx="265" cy="132" r="4"/></g>
+    <circle cx="162" cy="85" r="40" opacity=".35"/><circle cx="162" cy="85" r="27" fill="#164c46"/>
+    <path stroke-width="2" d="M148 75h28v18h-28zM143 98h38"/>
+  </svg>
+  <div class="bar"><small data-tr="Bu cihaz">This device</small><span id="state"></span></div>
+  <h2 id="node">—</h2><button id="ip" disabled>—</button>
+  <dl><div><dt data-tr="Denetleyici">Controller</dt><dd id="controller"></dd></div>
+  <div><dt data-tr="Kimlik doğrulama">Authentication</dt><dd id="authentication"></dd></div>
+  <div><dt data-tr="Aktarıcı">Relay</dt><dd id="relay"></dd></div>
+  <div><dt data-tr="Kalan yetki süresi">Lease remaining</dt><dd id="lease"></dd></div></dl>
 </section>
-<section class="summary" aria-label="Network paths">
-  <div><small>Authorized peers</small><strong id="total">—</strong></div>
-  <div><small>Direct / NAT direct</small><strong id="direct">—</strong></div>
-  <div><small>Via relay</small><strong id="relayed">—</strong></div>
-  <div><small>Offline path</small><strong id="offline">—</strong></div>
-</section>
-<div class="bar tools"><h2>Peers <span id="count"></span></h2>
-<input type="search" id="search" placeholder="Find by name, IP or ID" aria-label="Search peers">
-<select id="filter" aria-label="Filter by path"><option value="">All paths</option><option value="direct">Direct</option><option value="nat-direct">NAT direct</option><option value="relay">Relay</option><option value="offline">Offline</option></select></div>
-<section aria-label="Authorized peers">
-<div class="grid labels"><span>Device / mesh IP</span><span>Path / ICE RTT</span><span>Handshake</span><span>Received / sent</span><span>ICMP</span></div>
+<div class="summary">
+  <button data-path=""><span data-tr="Tüm eşler" id="allLabel">All peers</span><b id="total">—</b></button>
+  <button data-path="both"><span data-tr="Doğrudan">Direct incl. NAT</span><b id="direct">—</b></button>
+  <button data-path="relay"><span data-tr="Aktarıcı ile">Via relay</span><b id="relayed">—</b></button>
+  <button data-path="offline"><span data-tr="Çevrimdışı">Offline</span><b id="offline">—</b></button>
+</div>
+<div class="bar tools"><h2><span data-tr="Eş cihazlar">Peers</span> <span id="count"></span></h2>
+<input type="search" id="search">
+<select id="filter"><option value="" data-tr="Tüm yollar">All paths</option><option value="both" data-tr="Doğrudan + NAT">Direct incl. NAT</option><option value="direct" data-tr="Doğrudan">Direct</option><option value="nat-direct" data-tr="NAT üzerinden">NAT direct</option><option value="relay" data-tr="Aktarıcı">Relay</option><option value="offline" data-tr="Çevrimdışı">Offline</option></select></div>
+<section class="table" aria-labelledby="allLabel">
+<div class="grid labels"><span data-tr="Cihaz / Ağ IP’si">Device / Mesh IP</span><span data-tr="Bağlantı yolu">Path</span><span data-tr="Son el sıkışma">Handshake</span><span data-tr="Alınan / Gönderilen">Received / Sent</span><span data-tr="Erişim testi">Reachability</span></div>
 <div id="rows"></div>
 </section>
-<p class="hint">Select an IP to copy it. A handshake shows recent WireGuard activity. Firewalls can block ping replies.</p>
+<p data-tr="Kopyalamak için IP adresine tıkla. Ping yanıtları güvenlik duvarına takılabilir.">Click an IP address to copy it. Firewalls can block ping replies.</p>
 <footer>VeyrNet · Noncommercial Source License 1.0</footer>
 </main>
+<dialog id="guide" aria-labelledby="heading">
+<button id="close" data-tr="Kapat">Close</button><h2 id="heading" data-tr="Bağlantı yardımı">Connection help</h2>
+<p data-tr="Panel yalnızca bu bilgisayarda çalışır. Bağlantıyı paylaşma. Sayfayı yeniden yüklediysen terminaldeki özel bağlantıyı tekrar aç.">This console runs on this computer only. Keep the link private. After a reload, reopen the original link from your terminal.</p>
+<p data-tr="Kayıtlı cihazın yetki süresi dolduysa terminalde veyrnet up çalıştır. Sorun sürerse veyrnet doctor ile yerel servisi kontrol et.">If an enrolled device has an expired lease, run veyrnet up in the terminal. Use veyrnet doctor to check the local service if the problem persists.</p>
+<p data-tr="Cihaz görünmüyorsa grup izinlerini kontrol et. Doğrudan bağlantı iki cihaz arasındadır. Aktarıcı şifreli trafiği iletir. Son el sıkışma WireGuard etkinliğini gösterir.">Missing a peer? Check group permissions. Direct links connect two devices. A relay forwards encrypted traffic. The handshake shows WireGuard activity.</p>
+</dialog>
 <output id="toast" role="status" hidden></output>
 </html>

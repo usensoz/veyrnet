@@ -89,7 +89,7 @@ def main():
         try:
             with sync_playwright() as pw:
                 browser = pw.chromium.launch()
-                page = browser.new_page(viewport={"width": 1440, "height": 900})
+                page = browser.new_page(locale="en-US", viewport={"width": 1440, "height": 900})
                 errors = []
                 page.on("pageerror", lambda error: errors.append(str(error)))
                 page.goto(f"http://127.0.0.1:{server.server_port}/#{TOKEN}")
@@ -104,6 +104,19 @@ def main():
                     page.set_viewport_size({"width": width, "height": 900})
                     assert page.evaluate("document.documentElement.scrollWidth") == width
                     page.screenshot(path=OUT / f"dashboard-{width}.png", full_page=True)
+                page.select_option("#language", "tr")
+                expect(page.locator("h1")).to_have_text("Ağım")
+                page.locator("#help").click()
+                expect(page.locator("#guide")).to_be_visible()
+                page.keyboard.press("Escape")
+                expect(page.locator("#guide")).to_be_hidden()
+                page.locator('[data-path="both"]').click()
+                expect(page.locator("#rows .grid")).to_have_count(1)
+                page.locator("#search").fill("missing")
+                page.get_by_role("button", name="Filtreleri temizle").click()
+                expect(page.locator("#rows .grid")).to_have_count(3)
+                assert page.evaluate("document.documentElement.scrollWidth") == 320
+                page.select_option("#language", "en")
                 page.select_option("#filter", "relay")
                 expect(page.locator("#rows .grid")).to_have_count(1)
                 page.get_by_role("button", name="Ping backup").click()

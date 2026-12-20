@@ -1,6 +1,6 @@
 # VeyrNet
 
-**Mesh VPN · v0.3.0 · [Noncommercial use only](LICENSE)**
+**Mesh VPN · v0.3.1 · [Noncommercial use only](LICENSE)**
 
 [Download VeyrNet](https://github.com/usensoz/veyrnet/releases) · [Deployment guide](docs/deployment.md) · [Security](SECURITY.md)
 
@@ -14,9 +14,11 @@ The v0.2 series adds experimental self-hosted relay and ICE connectivity alongsi
 
 ## Local console
 
+**Türkçe** — Terminalde `veyrnet dashboard` çalıştırıp özel bağlantıyı aynı bilgisayarda açın. Sağ üstten Türkçe seçin. Cihazları bağlantı türüne göre listelemek için sayılara tıklayın. Yardım menüsünde bağlantı sorunlarını gidermek için adımlar bulunur. Bağlantıyı paylaşmayın. Paneli kapatmak için terminalde Ctrl+C kullanın.
+
 Run `veyrnet dashboard` with the same local permissions and state directory as `veyrnet status`. Open the printed link on this computer. The process binds a random IPv4 loopback port. Keep the URL private. Its fragment grants access to local status and authorized peer pings until you stop the command with Ctrl+C. Reopen the original link after reloading. Do not proxy or expose this console. No external web assets or analytics are used.
 
-Filter by path, search by name, ID or IP, copy a mesh address or run a single ICMP check. The page polls every five seconds while visible. Probe observations expire after one minute. Traffic counters are WireGuard totals and can reset when the interface changes. An offline path indicates no recent handshake or no selected transport. Check the lease, controller and peer firewall before drawing conclusions.
+Choose English or Türkçe in the header. Select a summary count to filter by path, search by name, ID or IP, copy a mesh address or run a single ICMP check. The page polls every five seconds while visible. Probe observations expire after one minute. Traffic counters are WireGuard totals and can reset when the interface changes. An offline path indicates no recent handshake or no selected transport. Check the lease, controller and peer firewall before drawing conclusions.
 
 For scripts, run `veyrnet resolve backup` or `veyrnet resolve --json backup`. Resolution consults the agent's current authorization snapshot. It does not change system DNS or prove reachability. Use the immutable ID for automation. Missing or ambiguous names, disabled agents and expired authorizations fail closed.
 
