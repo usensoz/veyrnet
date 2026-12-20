@@ -1,0 +1,45 @@
+name: Sign VeyrNet v0.3.1
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/sign-v031.yml']
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  sign:
+    if: github.repository == 'usensoz/veyrnet' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    concurrency: sign-veyrnet-v031
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - name: Check original assets, sign and verify before publishing
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          export GH_REPO="$GITHUB_REPOSITORY"
+          test "$(gh api repos/$GH_REPO/git/ref/tags/v0.3.1 --jq .object.sha)" = 004e51004df475a8b3855c6e910dfd9077dd6a25
+          gh release download v0.3.1 -p SHA256SUMS -p veyrnet-v0.3.1-linux-amd64.tar.gz -p veyrnet-v0.3.1-linux-arm64.tar.gz -p veyrnet-v0.3.1-source.tar.gz -p veyrnet-v0.3.1-windows-amd64-setup.exe -p veyrnet-v0.3.1-windows-amd64.zip
+          sha256sum --strict -c - <<'SUMS'
+          f9aa7912d2a18a655993fc028a16ed274721a3895b08014e572c5f78f6cf0452  SHA256SUMS
+          eb6a713b82c64a2ca8794dae2beb9fdb318912eda63ad5c8da64f6a8062d08b0  veyrnet-v0.3.1-linux-amd64.tar.gz
+          96ce1641a313a2f84a285cbaee6aec4717eb7bdf886d64fe56b359eedb0e11a6  veyrnet-v0.3.1-linux-arm64.tar.gz
+          ad6bb039d3d501184abf7e5978c8cf893c3a35f95e38caca81f722b8c9837d2b  veyrnet-v0.3.1-source.tar.gz
+          2d117e9b1d2ba80eedc743702ea4cd6c259de2be0416f5a48a5a43f98a8d2bbb  veyrnet-v0.3.1-windows-amd64-setup.exe
+          29c7ce8a802c8ab470732e267f74c03c5d9e7fcd8fdaa30ba50a6146c14a7d59  veyrnet-v0.3.1-windows-amd64.zip
+          SUMS
+          sha256sum --strict -c SHA256SUMS
+          identity="https://github.com/$GITHUB_WORKFLOW_REF"
+          for file in SHA256SUMS veyrnet-v0.3.1-linux-amd64.tar.gz veyrnet-v0.3.1-linux-arm64.tar.gz veyrnet-v0.3.1-source.tar.gz veyrnet-v0.3.1-windows-amd64-setup.exe veyrnet-v0.3.1-windows-amd64.zip; do
+            cosign sign-blob --yes --bundle "$file.sigstore.json" "$file"
+            cosign verify-blob --bundle "$file.sigstore.json" --certificate-identity "$identity" \
+              --certificate-oidc-issuer https://token.actions.githubusercontent.com "$file"
+          done
+          gh release upload v0.3.1 *.sigstore.json
