@@ -29,7 +29,7 @@ Keep raw credentials and private keys out of test records. Record exact versions
 
 ## Upgrades and rollback
 
-Stop services before copying state. Back up the complete controller state and agent state using the [deployment guide](deployment.md). For each of `v0.1.0-rc.1 → v0.1.0-rc2`, `v0.1.0-rc2 → v0.2.0-alpha.1`,, and `v0.2.0-alpha.1 → v0.3.0`, do the following on a disposable copy first:
+Stop services before copying state. Back up the complete controller state and agent state using the [deployment guide](deployment.md). For each of `v0.1.0-rc.1 → v0.1.0-rc2`, `v0.1.0-rc2 → v0.2.0-alpha.1`, `v0.2.0-alpha.1 → v0.3.0`, and `v0.3.0 → v0.3.1`, do the following on a disposable copy first:
 
 1. Save device IDs, public keys, IP addresses and policy. Save a SHA-256 digest of each private identity file to a protected local record.
 2. For Windows run the new installer over the existing default installation. On Linux run `sudo bash install-linux.sh PACKAGE_DIRECTORY agent` and, on the controller, the corresponding `controller` command. Existing service arguments, CA, and protected data are part of the upgrade.

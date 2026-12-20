@@ -2,7 +2,7 @@ name: Release candidate
 on:
   push:
     tags: ['v*.*.*']
-    branches: [main, feature/veyrnet-local-console]
+    branches: [main, feature/console-v031]
     paths:
       - internal/api/api.go
       - .github/workflows/release.yml
@@ -62,21 +62,21 @@ jobs:
           $previous = "$env:RUNNER_TEMP\veyrnet-prior-setup.exe"
           $marker = "$env:ProgramData\Veyrnet\agent\tunnel-owner"
           try {
-            if ($version -eq 'v0.3.0') {
+            if ($version -eq 'v0.3.1') {
               for ($attempt = 1; $attempt -le 4; $attempt++) {
                 try {
-                  Invoke-WebRequest -UseBasicParsing -ErrorAction Stop -Uri 'https://github.com/usensoz/veyrnet/releases/download/v0.2.0-rc.1/veyrnet-v0.2.0-rc.1-windows-amd64-setup.exe' -OutFile $previous
+                  Invoke-WebRequest -UseBasicParsing -ErrorAction Stop -Uri 'https://github.com/usensoz/veyrnet/releases/download/v0.3.0/veyrnet-v0.3.0-windows-amd64-setup.exe' -OutFile $previous
                   break
                 } catch {
                   if ($attempt -eq 4) { throw }
                   Start-Sleep -Seconds (5 * $attempt)
                 }
               }
-              if ((Get-FileHash -LiteralPath $previous -Algorithm SHA256).Hash -ne 'b033a054b9ec78b1ac7a5bec543d44bfe46471f1da33c5b9aa02db552d9a2567') {
-                throw 'Published v0.2.0-rc.1 installer hash mismatch'
+              if ((Get-FileHash -LiteralPath $previous -Algorithm SHA256).Hash -ne '813fa38096a8d7e87b0c2b21e77efa6b98675a6ac1d3887e8f40b0deed08d864') {
+                throw 'Published v0.3.0 installer hash mismatch'
               }
               $result = Start-Process $previous -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/LOG=$pwd\release\prior.log" -Wait -PassThru
-              if ($result.ExitCode -ne 0) { throw 'Published v0.2.0-rc.1 setup failed' }
+              if ($result.ExitCode -ne 0) { throw 'Published v0.3.0 setup failed' }
               $owner = (Get-FileHash -LiteralPath $marker).Hash
             }
             foreach ($step in 'install', 'upgrade') {
@@ -175,7 +175,7 @@ jobs:
           path: release/
           if-no-files-found: error
 
-  publish-v030:
+  publish-v031:
     # One-time publication of the explicitly prepared product release.
     # Other tags and branches only build verified artifacts.
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -184,7 +184,7 @@ jobs:
     permissions:
       contents: write
     concurrency:
-      group: veyrnet-publish-v0.3.0
+      group: veyrnet-publish-v0.3.1
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
@@ -194,15 +194,15 @@ jobs:
         with:
           name: veyrnet-release-candidate
           path: release/
-      - name: Publish verified v0.3.0
+      - name: Publish verified v0.3.1
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           version=$(sed -n 's/^const Version = "\(.*\)"/\1/p' internal/api/api.go)
-          if [[ "$version" != v0.3.0 ]]; then
-            echo "Automatic publication is limited to v0.3.0."
+          if [[ "$version" != v0.3.1 ]]; then
+            echo "Automatic publication is limited to v0.3.1."
             exit 0
           fi
           if gh release view "$version" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then

@@ -1,4 +1,4 @@
-# VeyrNet v0.3.0
+# VeyrNet v0.3.1
 
 Self-hosted IPv4 mesh VPN with a private network console and a noncommercial source license.
 
@@ -10,10 +10,9 @@ Self-hosted IPv4 mesh VPN with a private network console and a noncommercial sou
 
 ## What's new
 
-- Private loopback console with a device and path overview, peer search, IP copy, ICMP checks and live authorization state.
-- Name or immutable-ID lookup scoped to locally authorized peers.
-- Updated Pion DTLS dependency, expiring probe observations, and authenticated relay/ICE improvements from the v0.2 series.
-- Repeatable build, browser, package lifecycle, vulnerability, SBOM and real isolated Linux WireGuard tests.
+- Switch between Turkish and English in the local console. The initial language follows the browser.
+- Select a path count to filter peers, clear an empty search in one step and open Help for connection troubleshooting.
+- Check Windows upgrades from the published v0.3.0 installer and test language switching and keyboard interaction in Chromium.
 
 ## Support scope
 
@@ -24,4 +23,3 @@ See the deployment and security guides in the archive. Back up protected state a
 ## License
 
 VeyrNet Noncommercial Source License 1.0. Source inspection, modification and noncommercial distribution are allowed under the license. Commercial operation requires prior written permission. Existing AGPL releases retain their original terms. Third-party licenses are included.
-

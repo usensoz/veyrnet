@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.3.1 — 2026-12-21
+
+- Switch between Turkish and English in the local console. The initial language follows the browser.
+- Select a path count to filter peers, clear an empty search in one step and open Help for connection troubleshooting.
+- Check Windows upgrades from the published v0.3.0 installer and test language switching and keyboard interaction in Chromium.
+
 ## v0.3.0 — 2026-12-18
 
 - Add release automation with verified install, upgrade and release checks, Linux package validation, browser UI tests and bounded module-download retries.
